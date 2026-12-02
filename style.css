@@ -335,11 +335,17 @@ main.in{animation:fade-in .2s ease}
 .game-back:hover{color:var(--text);border-color:rgba(24,183,199,.48);background:rgba(24,183,199,.13)}
 .game-back:hover svg{transform:translateX(-2px)}
 main[data-view=game] .deck{position:relative;margin-top:1.35rem}
-main[data-view=game] .deck::before{
-  content:"";position:absolute;z-index:-1;top:-.65rem;right:1.1rem;width:3.4rem;height:3.4rem;
-  border:1px solid rgba(242,139,60,.35);border-radius:1.1rem 1.1rem 1.1rem .25rem;
-  transform:rotate(13deg);pointer-events:none
-}
+/* Petit théâtre surréaliste : une orbite, un prisme et un repère flottant.
+   Le décor vit derrière la carte et ne gêne jamais la lecture ni la saisie. */
+.game-art{position:relative;height:4.25rem;margin:.8rem .1rem -2.15rem;pointer-events:none;z-index:2;isolation:isolate}
+.art-index{position:absolute;left:1.1rem;top:-.6rem;color:rgba(242,139,60,.38);font:800 2.65rem/.9 var(--font);letter-spacing:-.09em;transform:rotate(-8deg)}
+.art-orbit{position:absolute;right:1.45rem;top:.15rem;width:7.1rem;height:2.6rem;border:1px solid rgba(24,183,199,.58);border-radius:50%;transform:rotate(-17deg) skewX(-12deg);box-shadow:inset 0 0 0 5px rgba(24,183,199,.035)}
+.art-orbit::after{content:"";position:absolute;width:.58rem;height:.58rem;right:.7rem;top:-.12rem;border-radius:50%;background:var(--orange);box-shadow:0 0 0 4px rgba(242,139,60,.1)}
+.art-prism{position:absolute;right:3.2rem;top:-.35rem;width:2.25rem;height:2.25rem;clip-path:polygon(50% 0,100% 28%,78% 100%,18% 82%,0 24%);background:linear-gradient(140deg,#E7F1F4 0%,#527B91 30%,#18B7C7 58%,#F28B3C 100%);transform:rotate(24deg);filter:drop-shadow(0 7px 9px rgba(0,0,0,.25));animation:prism-drift 6s ease-in-out infinite alternate}
+.art-satellite{position:absolute;right:1.05rem;top:1.8rem;width:.42rem;height:.42rem;border-radius:50%;background:#F6F1E9;box-shadow:0 0 0 5px rgba(246,241,233,.07);animation:satellite-drift 5s ease-in-out infinite alternate}
+@keyframes prism-drift{to{transform:translate3d(-5px,-5px,0) rotate(39deg)}}
+@keyframes satellite-drift{to{transform:translate3d(4px,-6px,0)}}
+main[data-view=game] .deck{position:relative;margin-top:0;z-index:1}
 main[data-view=game] .face:not(.back-face){position:relative;overflow:hidden}
 main[data-view=game] .face:not(.back-face)::after{
   content:"";position:absolute;top:-2.6rem;right:-2.5rem;width:5.4rem;height:5.4rem;
@@ -354,103 +360,82 @@ main[data-view=game] #a:focus{border-color:rgba(24,183,199,.85);box-shadow:0 0 0
 @media(max-width:23rem){
   .game-back{min-height:2.25rem;padding-inline:.6rem;font-size:.76rem}
   .pts b{font-size:1.7rem}
-  main[data-view=game] .deck::before{right:.65rem;width:2.7rem;height:2.7rem}
+  .game-art{height:3.7rem;margin-bottom:-1.85rem}
+  .art-orbit{right:.75rem;width:6rem}
+  .art-prism{right:2.35rem;width:1.9rem;height:1.9rem}
 }
-@media(prefers-reduced-motion:reduce){.game-back,.game-back svg{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.game-back,.game-back svg{transition:none!important}.art-prism,.art-satellite{animation:none!important}}
 
 
-/* ---------- Amoursan Quiz : surréalisme maîtrisé ----------
-   L'univers reprend ses droits : objets flottants, orbites décentrées et
-   profondeur éditoriale. Les ornements restent derrière le contenu. */
-main[data-view=game]{
-  isolation:isolate;
-  background:
-    radial-gradient(ellipse at 92% 22%,rgba(24,183,199,.105),transparent 26%),
-    radial-gradient(ellipse at 4% 57%,rgba(242,139,60,.075),transparent 23%);
+/* ---------- Accueil : scène surréaliste Amoursan ---------- */
+main[data-view="home"]{overflow:hidden}
+main[data-view="home"]::before{
+  content:"";position:absolute;z-index:-1;top:1.8rem;right:-7.5rem;width:18rem;height:18rem;
+  border:1px solid rgba(24,183,199,.12);border-radius:50%;transform:rotate(-24deg) scaleY(.58);
+  pointer-events:none
 }
-main[data-view=game]::before{
-  content:"";position:fixed;z-index:-1;pointer-events:none;
-  width:13rem;height:13rem;right:-7.5rem;top:24%;
-  border:1px solid rgba(24,183,199,.22);border-radius:50%;
-  box-shadow:0 0 0 1.1rem rgba(24,183,199,.035),0 0 0 2.2rem rgba(24,183,199,.025);
-  transform:rotate(-24deg);
+main[data-view="home"] .hero{position:relative}
+main[data-view="home"] .home-stage{
+  position:relative;isolation:isolate;display:block;width:100%;height:12.2rem;aspect-ratio:auto;
+  margin:0 0 1.15rem;perspective:900px;overflow:visible
 }
-main[data-view=game]::after{
-  content:"";position:fixed;z-index:-1;pointer-events:none;
-  width:4.8rem;height:4.8rem;left:-2.9rem;top:54%;
-  border:1px solid rgba(242,139,60,.42);border-radius:1.25rem .35rem 1.25rem .35rem;
-  transform:rotate(32deg);
+.home-stage .mark{
+  position:absolute;z-index:4;left:50%;top:47%;width:min(12.5rem,48vw);height:10.5rem;
+  object-fit:contain;transform:translate(-50%,-50%) rotate(-7deg) translateZ(36px);
+  filter:drop-shadow(0 18px 15px rgba(0,0,0,.32)) drop-shadow(0 0 18px rgba(24,183,199,.12));
+  animation:home-mark-float 7s ease-in-out infinite alternate
 }
-main[data-view=game] .hud{margin-bottom:.15rem}
-main[data-view=game] .prog{gap:5px;margin-top:1rem}
-main[data-view=game] .prog i{height:6px;transform:skewX(-17deg);border-radius:2px}
-main[data-view=game] .deck{margin-top:2rem}
-main[data-view=game] .deck::before{
-  top:-1.15rem;right:1.55rem;width:4.2rem;height:4.2rem;
-  border:1px solid rgba(242,139,60,.52);border-radius:50%;
-  transform:rotate(22deg);box-shadow:0 0 0 .55rem rgba(242,139,60,.035);
+.home-portal{
+  position:absolute;z-index:1;left:50%;top:48%;width:9.4rem;height:9.4rem;
+  border:1px solid rgba(246,241,233,.38);border-radius:48% 52% 44% 56%;
+  transform:translate(-50%,-50%) rotate(29deg) scaleX(.74);
+  box-shadow:inset 0 0 0 12px rgba(246,241,233,.018),0 0 0 1.2rem rgba(24,183,199,.025)
 }
-main[data-view=game] .deck::after{
-  content:"";position:absolute;z-index:-1;left:-1.05rem;bottom:2.3rem;
-  width:2.2rem;height:5.6rem;border:1px solid rgba(24,183,199,.32);
-  border-radius:50%;transform:rotate(26deg);pointer-events:none;
+.home-portal::before{
+  content:"";position:absolute;inset:1.15rem -1.2rem;border:1px solid rgba(242,139,60,.7);
+  border-radius:50%;transform:rotate(-36deg) scaleY(.42)
 }
-main[data-view=game] .face:not(.back-face){
-  padding:1.45rem 1.35rem 1.55rem;
-  border-radius:2rem 1.35rem 2rem 1.35rem;
-  border-color:rgba(173,198,226,.23);
-  background:
-    radial-gradient(ellipse at 100% 0%,rgba(24,183,199,.10),transparent 34%),
-    linear-gradient(145deg,rgba(17,39,65,.98),rgba(10,27,48,.98));
-  box-shadow:0 24px 60px rgba(0,0,0,.26),inset 0 1px 0 rgba(255,255,255,.045);
+.home-orbit{position:absolute;z-index:3;left:50%;top:49%;width:16.5rem;height:4.4rem;border:1px solid rgba(24,183,199,.55);border-radius:50%;transform:translate(-50%,-50%) rotate(-17deg) scaleY(.58);pointer-events:none}
+.home-orbit-two{width:13rem;height:6rem;border-color:rgba(242,139,60,.62);transform:translate(-50%,-50%) rotate(23deg) scaleY(.36)}
+.home-plinth{
+  position:absolute;z-index:2;left:50%;top:79%;width:9.5rem;height:1.3rem;
+  background:linear-gradient(90deg,transparent,rgba(24,183,199,.22) 18%,rgba(246,241,233,.16) 50%,rgba(242,139,60,.3) 82%,transparent);
+  clip-path:polygon(16% 0,84% 0,100% 55%,50% 100%,0 55%);transform:translateX(-50%) rotate(-5deg);
+  filter:blur(.2px)
 }
-main[data-view=game] .face:not(.back-face)::before{
-  content:"";position:absolute;top:4.4rem;right:-2.7rem;width:7rem;height:7rem;
-  border:1px solid rgba(242,139,60,.18);border-radius:50%;
-  box-shadow:0 0 0 .65rem rgba(242,139,60,.025),0 0 0 1.3rem rgba(242,139,60,.018);
-  pointer-events:none;
-}
-main[data-view=game] .face:not(.back-face)::after{
-  top:-3.5rem;right:-3rem;width:7rem;height:7rem;
-  border-color:rgba(24,183,199,.28);
-  box-shadow:0 0 0 .7rem rgba(24,183,199,.045),0 0 0 1.4rem rgba(24,183,199,.025);
-}
-main[data-view=game] .tag{
-  position:relative;z-index:1;margin-bottom:1.45rem;padding-bottom:1rem;
-  letter-spacing:.16em;
-}
-main[data-view=game] .tag span:first-child{color:#7FD8DE}
-main[data-view=game] .tag span:last-child{color:#F3A66C;letter-spacing:.08em}
-main[data-view=game] .q{
-  min-height:7rem;margin-bottom:1.55rem;
-  font-size:clamp(1.35rem,5.2vw,1.62rem);line-height:1.36;
-  letter-spacing:-.025em;text-wrap:pretty;
-}
-main[data-view=game] .answer-label{letter-spacing:.045em}
-main[data-view=game] #a{
-  min-height:3.45rem;border-radius:1rem;
-  border-color:rgba(85,201,212,.48);
-  background:linear-gradient(110deg,rgba(24,183,199,.075),rgba(20,43,71,.9) 48%,rgba(242,139,60,.045));
-}
-main[data-view=game] .dock{margin-top:auto;padding-top:1rem}
-main[data-view=game] .dock .btn.lg{box-shadow:0 8px 26px rgba(24,183,199,.13)}
-main[data-view=home] .hero{position:relative}
-main[data-view=home] .hero::after{
-  content:"";position:absolute;z-index:-1;left:5.4rem;top:1.1rem;
-  width:5.2rem;height:5.2rem;border:1px solid rgba(24,183,199,.19);
-  border-radius:50%;box-shadow:0 0 0 .7rem rgba(24,183,199,.025);
-  transform:translate(1.8rem,1.2rem);
-}
-main[data-view=home] .stage{position:relative;filter:drop-shadow(0 15px 25px rgba(24,183,199,.09))}
-main[data-view=home] .stage::after{
-  content:"";position:absolute;z-index:-1;left:8%;top:18%;width:78%;height:62%;
-  border:1px solid rgba(242,139,60,.27);border-radius:50%;transform:rotate(-28deg);
+.home-orbit-dot{position:absolute;z-index:5;left:calc(50% + 6.4rem);top:22%;width:.62rem;height:.62rem;border-radius:50%;background:var(--orange);box-shadow:0 0 0 5px rgba(242,139,60,.1);animation:home-dot-float 5s ease-in-out infinite alternate}
+.home-stage-index{position:absolute;z-index:0;left:.2rem;top:.1rem;color:rgba(246,241,233,.11);font:800 4.2rem/.9 var(--font);letter-spacing:-.1em;transform:rotate(-9deg)}
+.home-stage-caption{position:absolute;z-index:5;right:.15rem;bottom:.1rem;color:rgba(183,195,211,.72);font:700 .52rem/1.45 var(--font);letter-spacing:.17em;text-align:right}
+@keyframes home-mark-float{from{transform:translate(-50%,-48%) rotate(-7deg) translateZ(28px)}to{transform:translate(-50%,-53%) rotate(-3deg) translateZ(48px)}}
+@keyframes home-dot-float{to{transform:translate(8px,-10px)}}
+main[data-view="home"] .title{max-width:11ch;text-wrap:balance}
+main[data-view="home"] .rule{width:3.3rem;height:4px}
+main[data-view="home"] .stats{position:relative;padding-top:.95rem}
+main[data-view="home"] .stats::before{content:"";position:absolute;left:0;top:0;width:2.8rem;height:1px;background:linear-gradient(90deg,var(--orange),transparent)}
+main[data-view="home"] .setup h2{margin-top:1.8rem}
+main[data-view="home"] .tile{position:relative;overflow:hidden;min-height:4rem;padding:.7rem .85rem .65rem;border-radius:1rem;background:linear-gradient(145deg,rgba(20,43,71,.88),rgba(13,32,56,.9));box-shadow:inset 0 0 0 1px rgba(173,198,226,.15)}
+main[data-view="home"] .tile::before{content:"";position:absolute;right:-1.3rem;bottom:-2.1rem;width:4.4rem;height:4.4rem;border:1px solid rgba(24,183,199,.13);border-radius:50%;transform:scaleY(.58)}
+main[data-view="home"] .tile[aria-pressed=true]{background:linear-gradient(135deg,rgba(24,183,199,.16),rgba(20,43,71,.94));box-shadow:inset 0 0 0 1px rgba(24,183,199,.58)}
+main[data-view="home"] .tile[aria-pressed=true]::before{border-color:rgba(24,183,199,.42)}
+main[data-view="home"] .tile b{position:relative;z-index:1}
+main[data-view="home"] .tile small{position:relative;z-index:1}
+main[data-view="home"] .dock{background:linear-gradient(180deg,rgba(8,23,43,.92),var(--bg) 28%)}
+main[data-view="home"] #go{position:relative;overflow:hidden;box-shadow:0 9px 26px rgba(24,183,199,.12)}
+main[data-view="home"] #go::after{content:"";position:absolute;top:-70%;left:-18%;width:1px;height:240%;background:rgba(255,255,255,.28);transform:rotate(28deg);transition:left .45s ease}
+main[data-view="home"] #go:active::after{left:115%}
+@media(min-width:60rem){
+  main[data-view="home"] .home-stage{height:15rem;width:100%;margin-bottom:1.4rem}
+  main[data-view="home"] .home-stage .mark{width:15rem;height:13rem}
+  main[data-view="home"] .home-portal{width:12rem;height:12rem}
+  main[data-view="home"] .home-orbit{width:21rem;height:5rem}
+  main[data-view="home"] .home-orbit-two{width:17rem;height:7rem}
+  main[data-view="home"] .home-stage-index{font-size:5.5rem}
 }
 @media(max-width:23rem){
-  main[data-view=game] .deck{margin-top:1.6rem}
-  main[data-view=game] .face:not(.back-face){padding:1.2rem 1.05rem 1.3rem}
-  main[data-view=game] .q{min-height:6rem}
+  main[data-view="home"] .home-stage{height:10.5rem}
+  .home-stage .mark{height:9rem}
+  .home-orbit{width:14rem}
+  .home-orbit-two{width:11rem}
+  .home-stage-caption{font-size:.45rem}
 }
-@media(prefers-reduced-motion:reduce){
-  main[data-view=game]::before,main[data-view=game]::after{display:none}
-}
+@media(prefers-reduced-motion:reduce){.home-stage .mark,.home-orbit-dot{animation:none!important}main[data-view="home"] #go::after{display:none}}

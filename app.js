@@ -202,7 +202,16 @@ function home(){
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
-  <div class="stage" aria-hidden="true">${mark()}</div>
+  <div class="stage home-stage" aria-hidden="true">
+   <span class="home-stage-index">A / 01</span>
+   <span class="home-portal"></span>
+   <span class="home-orbit home-orbit-one"></span>
+   <span class="home-orbit home-orbit-two"></span>
+   <span class="home-plinth"></span>
+   <span class="home-orbit-dot"></span>
+   ${mark()}
+   <span class="home-stage-caption">OBJET D’ÉTUDE<br>AMOURSAN STUDIO</span>
+  </div>
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
   <i class="rule"></i>
@@ -246,6 +255,7 @@ function ask(){
  <div class="hud"><button class="game-back" id="gameBack" type="button" aria-label="Quitter la partie et revenir à l’accueil">${ICON.back}<span>Quitter</span></button><p class="pts"><b id="pt">${G.pts}</b><span>pts</span></p>${G.st>1?`<p class="streak">${ICON.flame}Série ×${G.st}</p>`:''}</div>
  <div class="prog" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="${G.qs.length}" aria-valuenow="${G.i}">${segs}</div>
  ${S.chrono?'<div class="tm" role="timer" aria-label="Temps restant"><i></i></div><span id="timeannounce" class="sr-only" aria-live="polite"></span>':''}
+ <div class="game-art" aria-hidden="true"><span class="art-index">${String(G.i+1).padStart(2,'0')}</span><span class="art-orbit"></span><span class="art-prism"></span><span class="art-satellite"></span></div>
  <div class="deck"><div class="shaker" id="sk"><div class="tilt"><div class="flipper" id="fp">
   <div class="face" id="cd"><div class="tag"><span>${esc(src)}</span><span>${G.i+1} / ${G.qs.length}</span></div>
    <p class="q">${q.split(/(\s+)/).map(w=>/^\s+$/.test(w)?w:`<span style="animation-delay:${Math.min(k++*30,1100)+250}ms">${esc(w)}</span>`).join('')}</p>
