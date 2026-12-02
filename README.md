@@ -1,0 +1,126 @@
+# Amoursan’s Quiz
+
+Application de quiz 100 % locale : aucun compte, aucun serveur applicatif et aucune transmission des listes importées. Ouvrir directement `index.html` fonctionne.
+
+## Fichiers
+
+- `index.html` : interface, charge la base locale puis l’application.
+- `questions.js` : base unique `window.HERBIER`, autonome et ouvrable sans serveur.
+- `app.js` : moteur de correction, import et interface.
+- `style.css` : dessin et animations (expression Dark du kit Amoursan).
+- `fonts/` : DM Sans embarquée (variable, latin et latin étendu), pour que l’appli garde son apparence hors connexion.
+- `assets-amoursan-logo.png` : symbole A-ruban repris de la maquette de référence fournie par l’utilisateur (fond transparent).
+- `icons/` : icônes de l’appli installée, générées à partir de ce symbole.
+- `scripts/clean-bank.js` : nettoyage déterministe de la base et génération du rapport.
+- `CORRECTIONS.md` : détail des réparations et suppressions effectuées.
+- `tests/regles.test.js` : tests du moteur et de la base.
+- `vendor/mammoth.browser.min.js` : lecture DOCX, chargée uniquement lorsqu’un fichier `.docx` est choisi.
+
+`questions.json` n’est plus utilisé. Le script de nettoyage le supprime après conversion en `questions.js`.
+
+## Base nettoyée
+
+La base d’origine contenait 8 547 fiches. Après nettoyage : **8 536 fiches conservées**, **92 réparées** et **11 supprimées**.
+
+| Tome | Fiches |
+|---:|---:|
+| 1 | 998 |
+| 2 | 1 000 |
+| 3 | 999 |
+| 4 | 999 |
+| 5 | 998 |
+| 6 | 943 |
+| 7 | 1 000 |
+| 8 | 868 |
+| 9 | 731 |
+| **Total** | **8 536** |
+
+Les 11 suppressions sont : la fiche « voleur de bicyclette » (réponse Zavattini alors que l’énoncé le présentait comme cinéaste, sans substitution) ; six énoncés corrompus contenant « de et » (Tage, Haakon VII, Nansen, Dag Hammarskjöld, Eisenhower, arachnoïde et pie-mère) ; la lunette d’approche ; la fiche Louis-Ferdinand/Céline mal formée ; « Nommez-en deux autres » ; et le thème de la JIF 2012. Les suppressions et les 92 réparations sont détaillées dans `CORRECTIONS.md`.
+
+Une fiche grave est écartée à deux niveaux : elle est retirée de la base lors du nettoyage et elle est refusée lors de l’import. Les lignes refusées sont visibles dans l’aperçu avec leur raison, mais ne peuvent pas être cochées ni ajoutées.
+
+## Règles de correction
+
+Le moteur compare les réponses après normalisation :
+
+- accents, casse et ponctuation ignorés ; `œ` devient `oe` et `æ` devient `ae` ;
+- séparateurs de milliers reconnus (`20.000`, `20 000`) et ordinaux normalisés (`1er`, `1ère`, `15e`) ;
+- articles et particules initiaux retirés ;
+- chiffres romains et nombres écrits en lettres convertis en nombres, avec l’exception des variantes composées d’un unique chiffre romain ;
+- tolérance d’une édition (insertion, suppression ou remplacement) pour les mots d’au moins cinq caractères, à initiale identique et sans chiffre ;
+- variantes séparées par ` / `, parenthèses et suffixes de noms propres traités selon les règles du moteur ;
+- les mentions `(refuser …)` restent explicitement refusées ;
+- anti-confusion entre les réponses canoniques des fiches d’un même tirage.
+
+`pretty()` sert uniquement à l’affichage : la carte présente la première forme, avec les autres formes en petit.
+
+## Nettoyage de la base
+
+Depuis le dossier du projet :
+
+```sh
+node scripts/clean-bank.js
+node tests/regles.test.js
+```
+
+Le nettoyage répare uniquement les textes présents, retire les fiches graves et génère `CORRECTIONS.md`. Il est idempotent : une seconde exécution ne modifie plus rien.
+
+## Import et gestion des listes
+
+Les fichiers `.docx`, `.txt` et `.md` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné.
+
+L’aperçu distingue :
+- les fiches saines, affichées et cochées par défaut ;
+- les fiches graves, affichées avec leur raison, sans possibilité de les sélectionner ;
+- les lignes non reconnues.
+
+« Ajouter » n’enregistre que les fiches saines cochées et reste désactivé si aucune ne l’est. Si l’aperçu est faux, ne pas ajouter le fichier.
+
+Les listes importées sont stockées dans IndexedDB, base `herbier`, magasin `imports`. L’ancien contenu `herbier-imports` de localStorage est migré au premier lancement puis effacé. Dans « Gérer les listes », on peut renommer, exporter une liste au format JSON `{name, items}` ou la supprimer après confirmation. Les tomes de la base ne sont pas supprimables.
+
+## Révision, historique et chrono
+
+Les données de révision, d’historique, de progression et de préférences sont conservées dans IndexedDB (`herbier`).
+
+- **Réviser (n)** lance jusqu’à 20 fiches arrivées à échéance.
+- Une bonne réponse fait progresser la boîte de révision et programme la prochaine échéance à +1, +3, +7, +21 ou +60 jours.
+- Une réponse fausse, passée ou donnée après expiration remet la boîte à zéro, rend la fiche immédiatement due et augmente le nombre de lapses.
+- L’historique conserve les 30 dernières sessions : date, score, points, meilleure série et réponses ratées avec leur raison (`faux`, `passe` ou `temps`).
+- À la fin d’une partie, « Rejouer les ratées » relance uniquement les fiches manquées.
+- Le chrono se règle sur 0, 15, 30, 45 ou 60 secondes. 0 signifie sans chrono ; le défaut est 30 secondes. Les alertes sont annoncées à 10 secondes, 5 secondes et à l’expiration.
+- Le niveau affiché est `floor(xp / 200)` sans plafond. La jauge de l’accueil montre la progression vers le niveau suivant.
+
+Les préférences (tomes, listes cochées, nombre de questions et durée du chrono) sont enregistrées. Les identifiants de listes importées qui n’existent plus sont ignorés.
+
+## Design et accessibilité
+
+Direction visuelle issue du **Brand Kit Amoursan 1.0** : expression Dark adaptée à un outil de quiz, et non reprise d'un dashboard générique. Fond bleu nuit (`#08172B`), surfaces ardoise, DM Sans embarquée. Le turquoise (`#18B7C7`) est réservé aux actions et aux états ; l'orange (`#F28B3C`) signale les récompenses et le niveau. Les surfaces restent sobres, avec des bordures et ombres discrètes.
+
+- L'accueil met le symbole A ruban au premier plan, sans anneau orbital ni décor animé. La hiérarchie privilégie le nom du jeu, les statistiques et les réglages de session.
+- Le jeu conserve le retournement de carte : cet effet révèle la correction et sert donc directement l'interaction. Les transitions entre pages sont discrètes.
+- Les cartes et panneaux utilisent des rayons cohérents, des espacements réguliers et des contrastes lisibles.
+- Les effets non essentiels sont réduits ; `prefers-reduced-motion` est respecté.
+- Les états de réponse ne reposent pas sur la couleur seule : libellé, icône et progression les rendent également compréhensibles.
+- Le symbole utilisé dans cette version est extrait de la maquette visuelle fournie par l’utilisateur. Il reprend le rendu 3D métallique bleu, turquoise et orange. Il s’agit d’une intégration de la référence fournie, et non d’un fichier vectoriel source officiel.
+
+
+## Tests
+
+```sh
+node tests/regles.test.js
+```
+
+Le script quitte avec le code 1 si un test échoue.
+
+## Installation sur Android et iPhone (PWA)
+
+Le projet peut être hébergé comme site statique sur un hébergement HTTPS. Aucun serveur applicatif ni compte n'est nécessaire.
+
+- **Android :** ouvrir l'adresse du site dans Chrome (ou un navigateur compatible), puis choisir « Installer l'application » ou « Ajouter à l'écran d'accueil ».
+- **iPhone :** ouvrir l'adresse dans Safari, toucher « Partager », puis « Sur l'écran d'accueil » et confirmer.
+- Le manifeste `manifest.webmanifest` décrit l'application installable. Les icônes sont dans `icons/`.
+- Le service worker `sw.js` met en cache les fichiers de l'application pour permettre son ouverture hors connexion après une première visite en ligne réussie.
+- Les mises à jour du site sont récupérées par le navigateur lors de ses vérifications du service worker. Après publication d'une nouvelle version, il peut être nécessaire de fermer puis rouvrir l'application.
+- Les imports, révisions, préférences et historiques restent propres au navigateur et à l'appareil : ils ne sont pas synchronisés entre amis.
+
+Le service worker nécessite HTTPS (ou `localhost` en développement). L'ouverture directe de `index.html` avec `file://` reste utile pour les tests locaux, mais l'installation PWA et le mode hors connexion nécessitent un hébergement HTTPS.

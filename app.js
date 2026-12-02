@@ -1,0 +1,331 @@
+/* Amoursan’s Quiz : logique de l'appli. Le bloc CORE (correction et import) est indépendant de l'interface. */
+/*CORE*/
+const ARTICLES=new Set(['le','la','les','l','un','une','de','du','des','d','von','van','di','del','da','al','el']);
+function tokens(s){
+ const contractedD=/^\s*d[’']/i.test(String(s??''));
+ let x=String(s??'').replace(/(?<=\d)[. ](?=\d{3}(?!\d))/g,'');
+ x=x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/æ/g,'ae').replace(/[^a-z0-9]+/g,' ').trim();
+ let a=x?x.split(/\s+/):[];
+ a=a.map(t=>{let m=t.match(/^(\d+)(?:er|ere|re|e|eme|nd|nde)$/);if(m)return String(Number(m[1]));return /^\d+$/.test(t)?String(Number(t)):t});
+ while(a.length>=2&&ARTICLES.has(a[0])&&!(contractedD&&a[0]==='d'))a.shift();
+ return a;
+}
+function roman(t,allowSingle=true){
+ if(!/^[ivxlcdm]+$/.test(t))return null;
+ if(!allowSingle&&t.length===1)return null;
+ const v={i:1,v:5,x:10,l:50,c:100,d:500,m:1000};let n=0;
+ for(let i=0;i<t.length;i++)n+=v[t[i]]<(v[t[i+1]]||0)?-v[t[i]]:v[t[i]];
+ const canon=n>0&&n<=3999?(()=>{let z=n,o='';for(const [a,b] of [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']])while(z>=a){o+=b;z-=a}return o.toLowerCase()})():null;
+ return canon===t?n:null;
+}
+const SMALL={'un':1,'une':1,'deux':2,'trois':3,'quatre':4,'cinq':5,'six':6,'sept':7,'huit':8,'neuf':9,'dix':10,'onze':11,'douze':12,'treize':13,'quatorze':14,'quinze':15,'seize':16};
+const TENS={'vingt':20,'trente':30,'quarante':40,'cinquante':50,'soixante':60};
+function numerize(input){
+ const a=[...input],out=[];
+ for(let i=0;i<a.length;){
+  let t=a[i];
+  if(t==='ier'||t==='iere'){out.push('1');i++;continue}
+  let m=t==='vie'?null:t.match(/^([ivxlcdm]{2,})(?:e|eme|er|ere)$/);if(m){const r=roman(m[1]);if(r!==null){out.push(String(r));i++;continue}}
+  // Longest French number phrase, before Roman numerals (DIX is dix).
+  let best=null;
+  for(let j=i+1;j<=a.length;j++){const v=parseFrenchNumber(a.slice(i,j));if(v!==null)best={j,v}}
+  if(best){out.push(String(best.v));i=best.j;continue}
+  const r=roman(t,i>0&&t!=='d');if(r!==null){out.push(String(r));i++;continue}
+  out.push(t);i++;
+ }
+ return out;
+}
+function parseFrenchNumber(w){
+ if(!w.length)return null;
+ if(w.length===1&&SMALL[w[0]])return SMALL[w[0]];
+ let i=0,n=0,cur=0,used=false;
+ while(i<w.length){
+  let t=w[i];
+  if(t==='quatre'&&w[i+1]==='vingt'){cur+=80;used=true;i+=2;if(w[i]==='s')i++;if(w[i]==='et')i++;if(SMALL[w[i]]&&SMALL[w[i]]<=16)cur+=SMALL[w[i++]];continue}
+  if(SMALL[t]){cur+=SMALL[t];used=true;i++;continue}
+  if(TENS[t]){cur+=TENS[t];used=true;i++;if(w[i]==='et')i++;if(SMALL[w[i]]&&SMALL[w[i]]<=16){cur+=SMALL[w[i++]]}continue}
+  if(t==='soixante'&&w[i+1]==='dix'){cur+=70;used=true;i+=2;continue}
+  if(t==='cent'){cur=(cur||1)*100;used=true;i++;continue}
+  if(t==='mille'){n+=(cur||1)*1000;cur=0;used=true;i++;continue}
+  return null;
+ }
+ return used?n+cur:null;
+}
+function normalizeForCompare(s){return numerize(tokens(s))}
+function tokEq(a,b){
+ if(a===b)return true;if(/[0-9]/.test(a+b)||a.length<5||b.length<5||a[0]!==b[0])return false;
+ if(a===b)return true;
+ if(Math.abs(a.length-b.length)>1)return false;
+ let i=0,j=0,d=0;while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++}else{if(++d>1)return false;if(a.length>b.length)i++;else if(b.length>a.length)j++;else{i++;j++}}}
+ return d+(i<a.length||j<b.length?1:0)<=1;
+}
+function cutHead(s){return String(s).split(/\s*;\s*|(?<=\))\.\s+(?=\p{Lu})/u)[0].split(/\)\.\s+/)[0].trim()}
+function variants(exp){
+ const all=[];
+ for(let raw of String(exp??'').split(/\s+\/\s+/)){
+  raw=cutHead(raw);
+  raw=raw.replace(/\(refuser\b[^)]*\)/ig,' ').replace(/\s+/g,' ').trim();
+  const acc=raw.match(/\(accepter\s+([^)]*)/i);if(acc){const name=raw.slice(0,acc.index).trim();for(let x of acc[1].split(/\bou\b/i).map(x=>x.trim()).filter(Boolean))all.push(x);raw=name}
+  const f=raw.indexOf('('),outside=f>=0?raw.slice(0,f).trim():raw,inside=f>=0?(raw.slice(f+1).match(/^[^)]*/)||[''])[0].trim():'';
+  const base=outside||raw;all.push(base);all.push(raw.replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ').trim());
+  if(inside){
+   all.push(outside+' '+inside,inside+' '+outside);
+   const sig=/^(?=[A-Z.]*[A-Z])[A-Z.]{2,10}$/.test(outside.replace(/\s/g,''))&&outside.replace(/[^A-Z]/g,'').length>=2;
+   if(sig||inside.split(/\s+/).length>=3||/\balias\b/i.test(inside))all.push(inside);
+  }
+  // Suffixes from later proper-name words, plus particle + final word.
+  const clean=outside.replace(/[’']/g,' ');
+  const words=clean.trim().split(/\s+/).filter(Boolean);
+  for(let i=1;i<words.length;i++)if(/^\p{Lu}/u.test(words[i])&&words[i].length>=4){
+   const suffix=words.slice(i).join(' ');if(suffix.split(/\s+/).length>=2)all.push(suffix);if(i===words.length-1&&words.length>=2)all.push(words[words.length-2].toLowerCase()==='d'?"d'"+words.at(-1):words.slice(-2).join(' '));
+   const last=words.at(-1);if(words.length<=3)all.push(last);
+   if(i>0&&/^(de|du|des|d)$/i.test(words[i-1]))all.push(words[i-1].toLowerCase()==='d'?"d'"+words.slice(i).join(' '):words.slice(i-1).join(' '));
+  }
+ }
+ return [...new Set(all.map(x=>normalizeForCompare(x).join(' ')).filter(Boolean))];
+}
+function canonicals(exp){return String(exp??'').split(/\s*\/\s*/).map(x=>cutHead(x).replace(/\s*\([^)]*\)/g,'').trim()).map(x=>normalizeForCompare(x).join(' ')).filter(Boolean)}
+function check(given,expected,ctx={}){
+ const raw=String(given??'').trim();if(!raw)return false;
+ const refused=String(expected??'').match(/\(refuser\s+([^)]*)\)/i);if(refused&&normalizeForCompare(raw).join(' ')===normalizeForCompare(refused[1]).join(' '))return false;
+ const rawTokens=tokens(raw), rawRoman=rawTokens.length===1&&roman(rawTokens[0])!==null&&parseFrenchNumber(rawTokens)===null;
+ const g=rawRoman?rawTokens:normalizeForCompare(raw),gs=g.join(' ');if(!g.length)return false;
+ const own=canonicals(expected);
+ if(g.length>=2&&g.every(t=>t.length>=4||/\d/.test(t))&&ctx.block){
+  const blocks=ctx.block instanceof Set?ctx.block:new Set(ctx.block);
+  if(blocks.has(gs)&&!own.includes(gs))return false;
+ }
+ const romanExpected=String(expected??'').split(/\s*\/\s*/).some(part=>{const h=cutHead(part).replace(/\s*\([^)]*\)/g,'').trim();const tt=tokens(h);return tt.length===1&&roman(tt[0])!==null&&parseFrenchNumber(tt)===null});
+ if(romanExpected&&rawTokens.length===1)return String(expected).split(/\s*\/\s*/).some(part=>{const h=cutHead(part).replace(/\s*\([^)]*\)/g,'').trim();const tt=tokens(h);return tt.length===1&&tt[0]===rawTokens[0]&&parseFrenchNumber(tt)===null});
+ return variants(expected).some(v=>{const b=v.split(' ');return b.length===g.length&&b.every((t,i)=>tokEq(t,g[i]))});
+}
+function otherForms(expected){return String(expected??'').split(/\s*\/\s*/).slice(1).map(x=>pretty(x)).filter(Boolean).join(' / ')}
+function pretty(expected){return cutHead(String(expected??'').split(/\s*\/\s*/)[0]).replace(/\s*\(refuser[^)]*\)/ig,'').replace(/\s*\(accepter[^)]*\)/ig,'').trim()}
+function repair(q,a){
+ let Q=String(q??'').trim(),A=String(a??'').trim();
+ const i=Q.lastIndexOf('?'),tail=i>=0?Q.slice(i+1).trim():'';
+ if(i>=0&&tail){
+  if(/^\((?:dix)\)$/i.test(tail))Q=Q.slice(0,i+1);
+  else if(/^[«"]$/.test(tail)||tail==='(')Q=Q.slice(0,i+1);
+  else if(tail.endsWith('(')&&A.endsWith(')')){A=tail.slice(0,-1).trim()+' ('+A.slice(0,-1).trim()+')';Q=Q.slice(0,i+1)}
+  else if(tail.endsWith('/')){A=A+' / '+tail.slice(0,-1).trim();Q=Q.slice(0,i+1)}
+  else if(/^(la|le|les|l['’]|fra)$/i.test(tail)){A=tail+' '+A;Q=Q.slice(0,i+1)}
+  else if(tail.length<=40&&/^\p{Lu}/u.test(tail)&&!tail.includes('(')){A=tail+' '+A;Q=Q.slice(0,i+1)}
+ }
+ let m=A.match(/^\(([^()]*)\)\s+(.+)$/);if(m&&!/^(pi\s*=|on lui\b)/i.test(A))A=/^Hitler$/i.test(m[1].trim())?'Hitler ('+m[2].trim()+')':m[2].trim()+' ('+m[1].trim()+')';
+ m=A.match(/^\((.+\balias\b.+)\)$/i);if(m){const x=m[1].split(/\balias\b/i);A=x.slice(1).join('alias').trim()+' ('+x[0].trim()+')'}
+ if(/troisième décimale.*pi|3e décimale.*pi/i.test(Q))A='1';
+ A=A.replace(/\s*\(accepter\b[^)]*$/i,'').trim().replace(/\)\)/g,')').replace(/\bne\.\s/g,'ne ');Q=Q.replace(/\)\)/g,')').replace(/\bne\.\s/g,'ne ');
+ const fixes=[['Didérot','Diderot'],['Jerôme','Jérôme'],['Coplophon','Colophon'],['Aleandrie','Alexandrie'],['Margueritte','Marguerite'],['Abd al-Malick','Abd al-Malik'],['Rhodes Island','Rhode Island'],['Évangélisa','Evangelista'],['Sophocles','Sophocle'],['Ls sacre','Le sacre'],['PNL','prix Nobel']];
+ for(const [x,y] of fixes){Q=Q.replaceAll(x,y);A=A.replaceAll(x,y)}
+ if(/\bJelinek\b/i.test(Q+' '+A))A=A.replace(/\bElfried\b/g,'Elfriede');
+ A=A.replace(/^xL$/,'XL').replace(/^Orfoi$/,'Orfroi').replace('Beveridge (Lord William Henry ».','Beveridge (William Henry)');Q=Q.replace('Beveridge (Lord William Henry ».','Beveridge (William Henry)');
+ return [Q,A];
+}
+function isGrave(q,a){
+ q=String(q??'').trim();a=String(a??'').trim();
+ if(!q||!a)return'énoncé ou réponse vide';
+ if(!variants(a).length)return'aucune variante exploitable';
+ if(/^[\p{P}\p{S}\s]+$/u.test(a)||/^[A-Za-zÀ-ÿ]\s*:$/.test(a))return'réponse réduite à de la ponctuation';
+ if(/\b(nommez-en|citez-en|deux autres)\b/i.test(q))return'énumération incomplète';
+ if(/\bde et\b/i.test(q))return'énoncé corrompu : « de et »';
+ if(/\baccepter\b/i.test(q)&&!q.includes('?'))return'note accepter intégrée à l’énoncé';
+ const i=q.lastIndexOf('?');if(i>=0){const tail=q.slice(i+1).trim();if(tail&&tail.length<=40&&!/^\((traduction|en fait)\b/i.test(tail))return'queue parasite après le point d’interrogation'}
+ return null;
+}
+const stars=s=>s.replace(/\*+/g,'').replace(/\s+/g,' ').trim();
+function boldSegs(s){const o=[];let b=0,buf='';for(const m of s.matchAll(/\*+|[^*]+/g)){const t=m[0];if(t[0]==='*'){if((t.length>>1)%2){if(buf)o.push([buf,b]);buf='';b=!b}}else buf+=t}if(buf)o.push([buf,b]);return o}
+function split(body){const pl=stars(body);let m,last=null;const re=/(?:^|\s)(?:R|R[ée]p|R[ée]ponse)\s*\.?\s*[:/]\s*/gi;while(m=re.exec(pl))last=m;
+ if(last&&last.index>0&&last.index+last[0].length<pl.length)return[pl.slice(0,last.index),pl.slice(last.index+last[0].length)];
+ const sg=boldSegs(body),k=sg.map(x=>x[1]&&x[0].trim()?1:0).lastIndexOf(1);
+ if(k>=0){const bf=stars(sg.slice(0,k).map(x=>x[0]).join('')),sd=stars(sg[k][0]);if(!sd.includes('?')){if(bf&&(bf.includes('?')||bf.length>25))return[bf,sd]}else{const i=sd.lastIndexOf('?'),t=sd.slice(i+1).trim();if(t)return[bf+' '+sd.slice(0,i+1),t];if(bf.endsWith('?')&&sd.length<90)return[bf,sd]}}
+ const i=pl.lastIndexOf('?');if(i>0&&i<pl.length-1){const t=pl.slice(i+1).trim();if(t&&t.length<=200)return[pl.slice(0,i+1),t]}return null}
+function parse(text){const items=[],bad=[],pre=/^\s*(?:-|\d+\s*[-.)])\s*/;let pend=null;
+ for(const p of text.replace(/\u00a0/g,' ').split(/\n+/).map(x=>x.trim()).filter(Boolean)){const body=p.replace(pre,''),pl=stars(body);if(!pl)continue;const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\.?\s*[:/]\s*(.+)$/i);if(r){if(pend){items.push([pend,r[1]]);pend=null}continue}
+ const s=split(body);if(s){if(pend)bad.push(pend);pend=null;items.push([s[0].trim(),s[1].trim()]);continue}
+ if(pend&&((body.trim().startsWith('**')&&pl.length<90)||(!pl.includes('?')&&pl.length<=60))){items.push([pend,pl]);pend=null;continue}if(pend)bad.push(pend);pend=pre.test(p)||pl.includes('?')?pl:null}
+ if(pend)bad.push(pend);return{items,bad}}
+/*END*/
+
+/* ===== Application : données, état, interface ===== */
+const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
+/* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
+const DBNAME='herbier';
+const COUNTS=BASE.reduce((o,x)=>(o[x[0]]=(o[x[0]]||0)+1,o),{});
+const fmt=n=>Number(n).toLocaleString('fr-FR');
+const fiches=n=>fmt(n)+(n>1?' fiches':' fiche');
+function dbOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(DBNAME,1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('imports',{keyPath:'id'});d.createObjectStore('review',{keyPath:'key'});d.createObjectStore('sessions',{keyPath:'id'});d.createObjectStore('settings',{keyPath:'key'})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+function all(store){return new Promise((ok,no)=>{const r=DB.transaction(store).objectStore(store).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).put(v);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
+function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
+function imports(){return IM}function saveSt(){return put('settings',{key:'stats',value:ST})}
+const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
+const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
+
+/* ----- Icônes (traits simples, héritent de currentColor) ----- */
+const svg=(d,extra='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${d}</svg>`;
+const ICON={
+ check:svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+ cross:svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+ skip:svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+ time:svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+ back:svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
+ flame:'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0c1 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 1 1 2 1.5 1.5C5 4 5 2 6 0z" fill="currentColor"/></svg>'
+};
+const mark=()=>`<img class="mark" src="assets-amoursan-logo.png" alt="Logo Amoursan : A-ruban métallique turquoise, bleu et orange" width="360" height="300" decoding="async">`;
+const lvl=()=>Math.floor((ST.xp||0)/200);
+const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20" pathLength="100"/><circle class="val" cx="24" cy="24" r="20" pathLength="100"/></svg>`;
+
+/* Confettis : rubans courts aux couleurs de la marque, projetés en 3D depuis la carte. */
+function burst(el){if(!el)return;const c=['#18B7C7','#F28B3C','#F6F1E9','#4F9CCB'];for(let i=0;i<14;i++){const node=document.createElement('i'),a=Math.random()*6.28,d=70+Math.random()*100;node.className='cf';node.style.cssText=`background:${c[i%4]};--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d-30}px;--z:${Math.random()*160}px;--r:${Math.random()*540}deg`;el.appendChild(node);setTimeout(()=>node.remove(),1000)}}
+
+function poolOf(){const out=BASE.filter(x=>S.tomes.has(x[0])).map(x=>[x[1],x[2],'Tome '+x[0]]);for(const x of IM)if(S.ext.has(x.id))out.push(...x.items.map(i=>[i[0],i[1],x.name]));const seen=new Map(),res=[];for(const x of out){const k=x[0];if(!seen.has(k)){seen.set(k,res.length);res.push(x)}else{const j=seen.get(k);if(!res[j][1].split(' / ').includes(x[1]))res[j][1]+=' / '+x[1]}}return res}
+function settingsSave(){return put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono}})}
+
+/* ----- Accueil ----- */
+function home(){
+ const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,L=lvl(),into=xp%200;
+ app.dataset.view='home';
+ app.innerHTML=`
+ <section class="hero">
+  <div class="stage" aria-hidden="true">${mark()}</div>
+  <p class="kicker">Entraînement au génie en herbe</p>
+  <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
+  <i class="rule"></i>
+  <dl class="stats">
+   <div><dt>Points</dt><dd>${fmt(xp)}</dd></div>
+   <div><dt>Record de série</dt><dd>${ST.best||0}</dd></div>
+   <div><dt>Niveau</dt><dd><span class="gauge" style="--v:${into/2}" role="img" aria-label="Niveau ${L}, ${into} points sur 200 vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span></dd></div>
+  </dl>
+ </section>
+ <section class="setup">
+  <div>
+   <h2>Sources</h2>
+   <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
+   ${IM.length?`<div class="tiles lists">${IM.map(x=>`<button class="tile" aria-pressed="${S.ext.has(x.id)}" data-e="${esc(x.id)}"><b>${esc(x.name)}</b><small>${fiches(x.items.length)}</small></button>`).join('')}</div>`:''}
+  </div>
+  <div>
+   <h2>Session</h2>
+   <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
+   <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
+  </div>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
+ </section>`;
+ const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
+ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.t){const k=+d.t;S.tomes.has(k)?S.tomes.delete(k):S.tomes.add(k);b.setAttribute('aria-pressed',String(S.tomes.has(k)));refresh();settingsSave()}
+  else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
+  else if(d.n){S.n=+d.n;settingsSave();home()}
+  else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
+  else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='review')go(()=>reviewStart())}
+}
+
+/* ----- Partie ----- */
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();ask()}
+function ask(){
+ const[q,,src]=G.qs[G.i];G.done=false;let k=0;
+ app.dataset.view='game';
+ document.documentElement.style.setProperty('--chrono',S.chrono+'s');
+ const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
+ app.innerHTML=`
+ <div class="hud"><p class="pts"><b id="pt">${G.pts}</b><span>pts</span></p>${G.st>1?`<p class="streak">${ICON.flame}Série ×${G.st}</p>`:''}</div>
+ <div class="prog" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="${G.qs.length}" aria-valuenow="${G.i}">${segs}</div>
+ ${S.chrono?'<div class="tm" role="timer" aria-label="Temps restant"><i></i></div><span id="timeannounce" class="sr-only" aria-live="polite"></span>':''}
+ <div class="deck"><div class="shaker" id="sk"><div class="tilt"><div class="flipper" id="fp">
+  <div class="face" id="cd"><div class="tag"><span>${esc(src)}</span><span>${G.i+1} / ${G.qs.length}</span></div>
+   <p class="q">${q.split(/(\s+)/).map(w=>/^\s+$/.test(w)?w:`<span style="animation-delay:${Math.min(k++*30,1100)+250}ms">${esc(w)}</span>`).join('')}</p>
+   <label class="answer-label" for="a">Ta réponse</label><input id="a" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <div class="face back-face" id="bk" aria-live="polite"></div>
+ </div></div></div></div>
+ <div class="dock"><button class="btn lg" id="ok">Valider</button><button class="btn quiet" id="skip">Je passe</button></div>`;
+ const inp=$('#a');inp.focus({preventScroll:true});G.t0=Date.now();
+ if(S.chrono){G.tid=setTimeout(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)setTimeout(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=setTimeout(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
+ inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
+ app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
+}
+async function verdict(val,skip,late){
+ if(G.done)return;G.done=true;clearTimeout(G.tid);clearTimeout(G.hid);
+ const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,left=S.chrono?Math.max(0,S.chrono-elapsed/1000):0;
+ const block=new Set(G.qs.filter((_,i)=>i!==G.i).flatMap(x=>canonicals(x[1])));
+ const good=!skip&&!late&&check(val,a,{block});let gain=0;
+ if(good){G.ok++;G.st++;G.best=Math.max(G.best,G.st);gain=10+Math.floor(left/3)+(G.st>=3?G.st*2:0);G.pts+=gain;buzz(30)}
+ else{G.st=0;G.miss.push({q,a,g:val.trim(),reason:late?'temps':skip?'passe':'faux'});buzz([60,40,60])}
+ G.res[G.i]=good;
+ const key=tokens(q).join(' '),old=REVIEW.find(x=>x.key===key)||{key,q,a,src:G.qs[G.i][2],box:0,due:0,lapses:0};
+ old.q=q;old.a=a;old.src=G.qs[G.i][2];
+ if(good){old.box=Math.min(5,old.box+1);old.due=Date.now()+[0,86400000,259200000,604800000,1814400000,5184000000][old.box]}else{old.box=0;old.due=Date.now();old.lapses++}
+ await put('review',old);const ri=REVIEW.findIndex(x=>x.key===key);if(ri>=0)REVIEW[ri]=old;else REVIEW.push(old);
+ const kind=good?'ok':late?'time':skip?'skip':'ko',word={ok:'Juste',time:'Temps écoulé',skip:'Passée',ko:'Faux'}[kind],icon={ok:ICON.check,ko:ICON.cross,skip:ICON.skip,time:ICON.time}[kind];
+ const bk=$('#bk');bk.classList.add(good?'ok':'ko');
+ const seg=document.querySelectorAll('.prog i')[G.i];if(seg)seg.className=good?'ok':'ko';
+ const pt=$('#pt');if(pt){pt.textContent=G.pts;if(good){pt.classList.remove('pop');void pt.offsetWidth;pt.classList.add('pop')}}
+ if(!good)$('#sk')?.classList.add('shake');
+ bk.innerHTML=`<div class="verdict ${kind}"><span class="v-ico">${icon}</span><span class="v-word">${word}</span>${good?`<span class="gain">+${gain} pts</span>`:''}</div>
+ <div><p class="ans-label">Réponse</p><p class="ans">${esc(pretty(a))}${otherForms(a)?`<small>${esc(otherForms(a))}</small>`:''}${!good&&val.trim()?`<small>Ta réponse : ${esc(val.trim())}</small>`:''}</p></div>`;
+ $('#fp').classList.add('is-flipped');
+ if(good)setTimeout(()=>burst($('.tilt')),350);
+ $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';$('#ok').focus()
+}
+function next(){G.i++;G.i<G.qs.length?ask():end()}
+async function end(){
+ const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
+ ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt();
+ const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
+ SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
+ app.dataset.view='end';
+ app.innerHTML=`<p class="kicker">Session terminée</p>
+ <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
+  <div><p class="rank">${r}</p><p class="summary"><b>${G.pts}</b> points<br>meilleure série <b>${G.best}</b></p></div></div>
+ ${misses.length?`<h2>À revoir</h2><ol class="miss">${misses.map(m=>`<li><span class="mq">${esc(m.q)}</span><b>${esc(pretty(m.a))}</b>${otherForms(m.a)?`<small>${esc(otherForms(m.a))}</small>`:''}<span class="why">${esc(m.reason)}</span></li>`).join('')}</ol><div class="row"><button class="btn" id="retry">Rejouer les ratées</button></div>`:'<p class="summary">Sans faute.</p>'}
+ <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
+ app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
+}
+
+/* ----- Import ----- */
+const backBtn=()=>`<button class="back" id="back">${ICON.back}Retour</button>`;
+function importView(){
+ app.dataset.view='import';
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx ou .txt. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md" aria-label="Choisir un fichier"></div><div id="res"></div>`;
+ $('#back').onclick=()=>go(home);
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}const h=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;txt=new DOMParser().parseFromString(h.replace(/<\/?strong>/g,'**').replace(/<\/(p|li)>/g,'$&\n'),'text/html').body.textContent}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+}
+function preview(name,items,bad){
+ const r=$('#res'),healthy=[],grave=[];
+ for(const [q0,a0] of items){const[q,a]=repair(q0,a0),reason=isGrave(q,a);(reason?grave:healthy).push({q,a,reason,checked:true})}
+ r.innerHTML=`<h2>Aperçu</h2><p class="muted">${healthy.length} fiches saines · ${grave.length} fiches écartées · ${bad.length} non lues</p>
+ <h3>Fiches ajoutables</h3><div class="preview">${healthy.map((x,i)=>`<label><input type="checkbox" data-i="${i}" checked><span>${esc(x.q)}<b>${esc(x.a)}</b></span></label>`).join('')||'<p class="empty">Aucune fiche saine.</p>'}</div>
+ <h3>Fiches refusées</h3><div class="preview bad">${grave.map(x=>`<p><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></p>`).join('')||'<p class="empty">Aucune.</p>'}</div>
+ <p class="sm muted" style="margin-top:.75rem">Si cet aperçu est faux, n’ajoute pas ce fichier.</p>
+ <div class="field-block"><label class="lbl" for="nm">Nom de la liste</label><input id="nm" value="${esc(name)}"></div>
+ <div class="row"><button class="btn" id="add" ${healthy.length?'':'disabled'}>Ajouter</button></div><p class="err" id="e"></p>`;
+ const update=()=>{$('#add').disabled=!r.querySelector('[data-i]:checked')};
+ r.querySelectorAll('[data-i]').forEach(x=>x.onchange=update);
+ $('#add').onclick=async()=>{const selected=[...r.querySelectorAll('[data-i]:checked')].map(x=>healthy[+x.dataset.i]).map(x=>[x.q,x.a]);if(!selected.length)return;const id='x'+Date.now();await put('imports',{id,name:$('#nm').value.trim()||name,items:selected,created:Date.now()});IM=await all('imports');S.ext.add(id);await settingsSave();go(home)}
+}
+
+/* ----- Listes, historique, révision ----- */
+function manageLists(){
+ app.dataset.view='manage';
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button><button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div></section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
+ app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
+  if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
+  if(b.dataset.delete&&confirm('Supprimer cette liste ?')){await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
+  if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
+  IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
+ $('#back').onclick=()=>go(home)
+}
+function historyView(){
+ app.dataset.view='history';
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
+ $('#back').onclick=()=>go(home)
+}
+function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){alert('Aucune fiche à réviser.');return home()}start(due.map(x=>[x.q,x.a,x.src]))}
+function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
+
+async function init(){try{DB=await dbOpen();IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+init();
+
+/* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const tl={r:0,x:0,y:0};function setTilt(x,y){tl.x=x;tl.y=y;if(tl.r)return;tl.r=requestAnimationFrame(()=>{tl.r=0;document.documentElement.style.setProperty('--rx',(-tl.y*5).toFixed(1)+'deg');document.documentElement.style.setProperty('--ry',(tl.x*7).toFixed(1)+'deg')})}addEventListener('pointermove',e=>setTilt(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1));addEventListener('deviceorientation',e=>{if(e.gamma==null)return;setTilt(Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,((e.beta||45)-45)/30)))});let requested=false;app.addEventListener('click',async e=>{if(!requested&&e.target.closest('#go')){requested=true;try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}})}else{document.documentElement.style.setProperty('--rx','0deg');document.documentElement.style.setProperty('--ry','0deg')}

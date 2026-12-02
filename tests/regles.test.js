@@ -1,0 +1,61 @@
+const fs=require('fs'),path=require('path'),vm=require('vm');
+const h=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8'),core=h.split('/*CORE*/')[1].split('/*END*/')[0];
+eval(core+';globalThis.T={check,parse,tokens,numerize,repair,isGrave,pretty,canonicals}');
+let failures=0;function t(g,a,w,label){const got=!!T.check(g,a);if(got!==w){failures++;console.error('ECHEC',label||`${g} / ${a}`,`attendu ${w}, obtenu ${got}`)}}
+t('de Gaulle','Charles de Gaulle',true);t('Gaulle','Charles de Gaulle',true);t('Charles','Charles de Gaulle',false);
+t('de La Fontaine','Jean de La Fontaine',true);t('Jean de La Fontaine','Jean de La Fontaine',true);
+t('El Alamein','El Alamein',true);
+t('Jean de La Bruyère','La Bruyère (Jean de)',true);
+t('Groupe Islamique Armé','GIA (Groupe Islamique Armé)',true);t('GIA','GIA (Groupe Islamique Armé)',true);t('Ksi','Xi / Ksi',true);
+t('WASP','WASP (White Anglo-Saxon Protestant)',true);t('Lunette astronomique','Lunette d’approche (accepter Lunette astronomique ou terrestre)',true);t('terrestre','Lunette d’approche (accepter Lunette astronomique ou terrestre)',true);t('White Anglo-Saxon Protestant','WASP (White Anglo-Saxon Protestant)',true);
+t('4 ans','Quatre (4) ans',true);t('quatre ans','Quatre (4) ans',true);
+t('93','quatre-vingt-treize',true);t('quatre-vingt-treize','93',true);t('quatre vingt treize','93',true);
+t('dix','10',true);t('10','dix',true);t('05','5',true);t('5','05',true);
+t('20000','20.000',true);t('vingt mille','20.000',true);
+t('Jean 23','Jean XXIII',true);t('15e siècle','XVe siècle',true);t('Ranavalona 1ère','Ranavalona I',true);
+t('XL','xL',true);t('60','LX',false);t('11','Xi',false);t('Xe','Xe',true);
+t('Elton John','John (Elton)',true);t('Tartaglia','Tartaglia (Niccolo Fontana)',true);
+t('Hitler','Hitler (Adolf)',true);t('Malcom X','Malcolm X',true);
+t('Sartres','Sartre (Jean-Paul)',true);t('Sartor','Sartre (Jean-Paul)',false);t('Misisipi','Mississippi',false);
+t('Yvan 4','Ivan IV',false);t('Zola','Hugo (Victor)',false);t('Camille','Saint-Saens (Camille)',false);t('Victor','Ikeba (Victor)',false);t('Bonaparte','Napoléon (Bonaparte)',false);
+t('Eiffel','Les mariées de la tour Eiffel',false);t('Indochine','La guerre d’Indochine',false);t("d'Indochine",'La guerre d’Indochine',true);t('Iudaeorum','Iesus Nazarenus Rex Iudaeorum',false);
+t('Washington','Washington D.C. (refuser Washington)',false);t('Washington D.C.','Washington D.C. (refuser Washington)',true);t('Céline','Louis-Ferdinand (refuser Céline)',false);
+t('','Rose',false);
+t('Ivan 4','Ivan IV',true);t('ivan iv','Ivan IV',true);t('Ivan 5','Ivan IV',false);
+t('Sartre','Sartre (Jean-Paul)',true);t('Jean-Paul Sartre','Sartre (Jean-Paul)',true);
+t('Napoléon','Napoléon (Bonaparte)',true);t('napoleon bonaparte','Napoléon (Bonaparte)',true);
+t('gastronomie','Cuisine (la) / Gastronomie (la)',true);t('cuisine','Cuisine (la) / Gastronomie (la)',true);
+t('louis 14','Louis XIV',true);t('Moliere','Molière',true);t('Mollière','Molière',true);
+t('Hugo','Hugo (Victor)',true);t('Antimoine','Antimoine (L\' )',true);t('la france','La France',true);t('France','La France',true);
+t('Rose','Rose',true);t('Rosa','Rose',false);t('Cauchy','Cauchy (Augustin Baron).',true);t('Undset','Undset (Sigrid). Prix Nobel de littérature en 1928',true);
+t('4','4',true);t('5','4',false);t('Philippe 1er','Philippe Ier',true);t('Malcolm X','Malcolm X',true);
+t('Dunant','Dunant (Henri) ; Prix Nobel de Paix 1901',true);t('Henri Dunant','Dunant (Henri) ; Prix Nobel de Paix 1901',true);
+t('Nobel','Dunant (Henri) ; Prix Nobel de Paix 1901',false);t('Mistral','Mistral (Frédéric) en 1904',true);
+t('Wiesel','Wiesel (Elie) ; Prix Nobel de paix en 1986.',true);
+
+const grave=(q,a)=>!!T.isGrave(q,a);
+if(T.numerize(T.tokens('une vie')).join(' ')!=='vie'){failures++;console.error('une vie doit rester vie')}
+if(!grave('Quel instrument ?','')){failures++;console.error('isGrave vide')}
+if(!grave('Question ?','R:')){failures++;console.error('isGrave R:')}
+if(!grave('Louis-Ferdinand (refuser Céline',')')){failures++;console.error('isGrave Céline')}
+if(!grave('Lunette d’approche (accepter Lunette astronomique ou','terrestre')){failures++;console.error('isGrave lunette')}
+if(!grave('Nommez-en deux autres.','Réponse')){failures++;console.error('isGrave nommez-en')}
+if(!grave('Accepter cette lunette pour cet usage','Réponse')){failures++;console.error('isGrave accepter')}
+if(!grave('Quel débarquement de et quand ?','Eisenhower')){failures++;console.error('isGrave de et')}
+if(grave('Synonyme de mort.','Décès')){failures++;console.error('définition courte supprimée')}
+let r=T.repair('Qui était Niki de Saint-Phalle ? Niki (','Marie Agnès)');
+if(r[1]!=='Niki (Marie Agnès)'){failures++;console.error('repair Niki',r)}
+r=T.repair('Qui était John ? John (','Elton)');
+if(r[1]!=='John (Elton)'){failures++;console.error('repair John',r)}
+r=T.repair('Qui était La Bruyère ? La','Bruyère (Jean de)');
+if(!r[1].includes('La')){failures++;console.error('repair La Bruyère',r)}
+r=T.repair('Quel est le nom complet ?','Jelinek (Elfried)');if(r[1]!=='Jelinek (Elfriede)'){failures++;console.error('repair Jelinek',r)}
+r=T.repair('Quel est le nom complet ?','Jelinek (Elfriede)');if(r[1]!=='Jelinek (Elfriede)'){failures++;console.error('orthographe Jelinek',r)}
+r=T.repair('Quel est le nom complet ?','Beveridge (Lord William Henry ».');if(r[1]!=='Beveridge (William Henry)'){failures++;console.error('repair Beveridge',r)}
+r=T.repair('Quel est le nom complet ?','(Niccolo Fontana alias Tartaglia)');if(r[1]!=='Tartaglia (Niccolo Fontana)'){failures++;console.error('repair alias',r)}
+r=T.repair('Quelle est la troisième décimale de pi ?','3');if(r[1]!=='1'){failures++;console.error('repair pi',r)}
+const src=fs.readFileSync(path.join(__dirname,'..','questions.js'),'utf8'),sandbox={window:{}};vm.runInNewContext(src,sandbox);
+if(!Array.isArray(sandbox.window.HERBIER)){failures++;console.error('questions.js invalide')}
+else{for(const [tom,q,a] of sandbox.window.HERBIER){if(T.isGrave(q,a)){failures++;console.error('fiche grave restante',tom,q,a);break}if(/voleur de bicyclette/i.test(q)&&/Zavattini/i.test(a)){failures++;console.error('Zavattini conservé')}}}
+if(!T.check('de Gaulle','Charles de Gaulle')){failures++;console.error('de Gaulle non accepté')}
+console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
