@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v5';
+const CACHE_NAME = 'amoursan-quiz-v6';
 const APP_FILES = [
   './',
   './index.html',
