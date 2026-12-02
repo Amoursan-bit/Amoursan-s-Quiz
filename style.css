@@ -439,3 +439,14 @@ main[data-view="home"] #go:active::after{left:115%}
   .home-stage-caption{font-size:.45rem}
 }
 @media(prefers-reduced-motion:reduce){.home-stage .mark,.home-orbit-dot{animation:none!important}main[data-view="home"] #go::after{display:none}}
+
+/* Dernier accent surréaliste : l'orbite ne tourne pas autour du logo, elle semble le traverser. */
+.home-portal{animation:home-portal-breathe 8s ease-in-out infinite alternate}
+.home-orbit-one{animation:home-orbit-drift 26s linear infinite}
+.home-orbit-two{animation:home-orbit-drift-reverse 34s linear infinite}
+.home-plinth{animation:home-plinth-hover 6s ease-in-out infinite alternate}
+@keyframes home-portal-breathe{from{transform:translate(-50%,-50%) rotate(25deg) scaleX(.72) scaleY(.96)}to{transform:translate(-50%,-53%) rotate(34deg) scaleX(.8) scaleY(1.04)}}
+@keyframes home-orbit-drift{from{transform:translate(-50%,-50%) rotate(-17deg) scaleY(.58)}to{transform:translate(-50%,-50%) rotate(343deg) scaleY(.58)}}
+@keyframes home-orbit-drift-reverse{from{transform:translate(-50%,-50%) rotate(23deg) scaleY(.36)}to{transform:translate(-50%,-50%) rotate(-337deg) scaleY(.36)}}
+@keyframes home-plinth-hover{from{transform:translate(-50%,0) rotate(-5deg);opacity:.72}to{transform:translate(-50%,-5px) rotate(-2deg);opacity:1}}
+@media(prefers-reduced-motion:reduce){.home-portal,.home-orbit-one,.home-orbit-two,.home-plinth{animation:none!important}}
