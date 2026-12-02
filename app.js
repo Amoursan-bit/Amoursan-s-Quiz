@@ -161,6 +161,19 @@ function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store
 function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 function imports(){return IM}function saveSt(){return put('settings',{key:'stats',value:ST})}
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
+let gameHistoryActive=false,ignoreGamePop=false;
+function leaveGame(){
+ if(!gameHistoryActive){go(home);return}
+ if(!confirm('Quitter cette partie ? Ta progression en cours ne sera pas enregistrée.'))return;
+ gameHistoryActive=false;
+ if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
+ go(home);
+}
+addEventListener('popstate',()=>{
+ if(!gameHistoryActive||ignoreGamePop)return;
+ if(confirm('Quitter cette partie ? Ta progression en cours ne sera pas enregistrée.')){gameHistoryActive=false;go(home)}
+ else{history.pushState({amoursanQuizGame:true},'',location.href)}
+});
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
 /* ----- Icônes (traits simples, héritent de currentColor) ----- */
@@ -223,27 +236,29 @@ function home(){
 }
 
 /* ----- Partie ----- */
-function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();ask()}
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
  const[q,,src]=G.qs[G.i];G.done=false;let k=0;
  app.dataset.view='game';
  document.documentElement.style.setProperty('--chrono',S.chrono+'s');
  const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
  app.innerHTML=`
- <div class="hud"><p class="pts"><b id="pt">${G.pts}</b><span>pts</span></p>${G.st>1?`<p class="streak">${ICON.flame}Série ×${G.st}</p>`:''}</div>
+ <div class="hud"><button class="game-back" id="gameBack" type="button" aria-label="Quitter la partie et revenir à l’accueil">${ICON.back}<span>Quitter</span></button><p class="pts"><b id="pt">${G.pts}</b><span>pts</span></p>${G.st>1?`<p class="streak">${ICON.flame}Série ×${G.st}</p>`:''}</div>
  <div class="prog" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="${G.qs.length}" aria-valuenow="${G.i}">${segs}</div>
  ${S.chrono?'<div class="tm" role="timer" aria-label="Temps restant"><i></i></div><span id="timeannounce" class="sr-only" aria-live="polite"></span>':''}
  <div class="deck"><div class="shaker" id="sk"><div class="tilt"><div class="flipper" id="fp">
   <div class="face" id="cd"><div class="tag"><span>${esc(src)}</span><span>${G.i+1} / ${G.qs.length}</span></div>
    <p class="q">${q.split(/(\s+)/).map(w=>/^\s+$/.test(w)?w:`<span style="animation-delay:${Math.min(k++*30,1100)+250}ms">${esc(w)}</span>`).join('')}</p>
-   <label class="answer-label" for="a">Ta réponse</label><input id="a" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+   <label class="answer-label" for="a">Ta réponse</label><input id="a" type="text" inputmode="text" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Saisis ta réponse ici"></div>
   <div class="face back-face" id="bk" aria-live="polite"></div>
  </div></div></div></div>
  <div class="dock"><button class="btn lg" id="ok">Valider</button><button class="btn quiet" id="skip">Je passe</button></div>`;
- const inp=$('#a');inp.focus({preventScroll:true});G.t0=Date.now();
+ const inp=$('#a');G.t0=Date.now();
+ // Sur mobile, attendre la fin de l’insertion du champ avant de demander le clavier.
+ requestAnimationFrame(()=>setTimeout(()=>{if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}},90));
  if(S.chrono){G.tid=setTimeout(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)setTimeout(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=setTimeout(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
- app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
+ app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='gameBack'){leaveGame();return}if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
 }
 async function verdict(val,skip,late){
  if(G.done)return;G.done=true;clearTimeout(G.tid);clearTimeout(G.hid);
@@ -266,10 +281,12 @@ async function verdict(val,skip,late){
  <div><p class="ans-label">Réponse</p><p class="ans">${esc(pretty(a))}${otherForms(a)?`<small>${esc(otherForms(a))}</small>`:''}${!good&&val.trim()?`<small>Ta réponse : ${esc(val.trim())}</small>`:''}</p></div>`;
  $('#fp').classList.add('is-flipped');
  if(good)setTimeout(()=>burst($('.tilt')),350);
- $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';$('#ok').focus()
+ $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
 function next(){G.i++;G.i<G.qs.length?ask():end()}
 async function end(){
+ gameHistoryActive=false;
+ if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt();
  const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});

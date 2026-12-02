@@ -318,3 +318,42 @@ main.in{animation:fade-in .2s ease}
   main.out,main.in,.deck,.hero>*,.setup>*{animation:none!important}
   .tile,.btn,.seg button{transition:none!important}
 }
+
+/* ---------- Amoursan Quiz : navigation de partie et signature subtile ---------- */
+.hud{position:relative;gap:.75rem}
+.game-back{
+  display:inline-flex;align-items:center;justify-content:center;gap:.45rem;
+  min-height:2.45rem;padding:.15rem .85rem .15rem .65rem;
+  border:1px solid rgba(173,198,226,.2);border-radius:var(--pill);
+  background:linear-gradient(135deg,rgba(24,183,199,.11),rgba(20,43,71,.62));
+  color:var(--muted);font-size:.82rem;font-weight:700;letter-spacing:.015em;
+  transition:background .18s ease,border-color .18s ease,color .18s ease,transform .18s ease;
+  -webkit-tap-highlight-color:transparent
+}
+.game-back svg{width:1rem;height:1rem;color:var(--teal);transition:transform .18s ease}
+.game-back:active{transform:scale(.96)}
+.game-back:hover{color:var(--text);border-color:rgba(24,183,199,.48);background:rgba(24,183,199,.13)}
+.game-back:hover svg{transform:translateX(-2px)}
+main[data-view=game] .deck{position:relative;margin-top:1.35rem}
+main[data-view=game] .deck::before{
+  content:"";position:absolute;z-index:-1;top:-.65rem;right:1.1rem;width:3.4rem;height:3.4rem;
+  border:1px solid rgba(242,139,60,.35);border-radius:1.1rem 1.1rem 1.1rem .25rem;
+  transform:rotate(13deg);pointer-events:none
+}
+main[data-view=game] .face:not(.back-face){position:relative;overflow:hidden}
+main[data-view=game] .face:not(.back-face)::after{
+  content:"";position:absolute;top:-2.6rem;right:-2.5rem;width:5.4rem;height:5.4rem;
+  border:1px solid rgba(24,183,199,.22);border-radius:50%;
+  box-shadow:0 0 0 .55rem rgba(24,183,199,.035),0 0 0 1.1rem rgba(24,183,199,.025);
+  pointer-events:none
+}
+main[data-view=game] .tag{position:relative;z-index:1}
+main[data-view=game] .q{position:relative;z-index:1}
+main[data-view=game] #a{min-height:3.2rem;border-radius:.9rem;background:linear-gradient(115deg,rgba(20,43,71,.98),rgba(13,32,56,.98));}
+main[data-view=game] #a:focus{border-color:rgba(24,183,199,.85);box-shadow:0 0 0 3px rgba(24,183,199,.13),0 8px 24px rgba(0,0,0,.12)}
+@media(max-width:23rem){
+  .game-back{min-height:2.25rem;padding-inline:.6rem;font-size:.76rem}
+  .pts b{font-size:1.7rem}
+  main[data-view=game] .deck::before{right:.65rem;width:2.7rem;height:2.7rem}
+}
+@media(prefers-reduced-motion:reduce){.game-back,.game-back svg{transition:none!important}}
