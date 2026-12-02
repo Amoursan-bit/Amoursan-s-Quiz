@@ -241,7 +241,7 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='go')start();else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='review')reviewStart()}
+  else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='review')go(()=>reviewStart())}
 }
 
 /* ----- Partie ----- */
@@ -265,8 +265,7 @@ function ask(){
  <div class="dock"><button class="btn lg" id="ok">Valider</button><button class="btn quiet" id="skip">Je passe</button></div>`;
  const inp=$('#a');G.t0=Date.now();
  // Sur mobile, attendre la fin de l’insertion du champ avant de demander le clavier.
- // Focus synchrone dans le geste du clic : Android peut bloquer le clavier après un délai.
- if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}
+ requestAnimationFrame(()=>setTimeout(()=>{if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}},90));
  if(S.chrono){G.tid=setTimeout(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)setTimeout(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=setTimeout(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='gameBack'){leaveGame();return}if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
@@ -317,9 +316,7 @@ function importView(){
  app.dataset.view='import';
  app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx ou .txt. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md" aria-label="Choisir un fichier"></div><div id="res"></div>`;
  $('#back').onclick=()=>go(home);
- $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}const h=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;const doc=new DOMParser().parseFromString(h,'text/html');
- const readNode=node=>{if(node.nodeType===Node.TEXT_NODE)return node.nodeValue||'';if(node.nodeType!==Node.ELEMENT_NODE)return '';const tag=node.tagName;if(tag==='BR')return '\n';if(tag==='STRONG'||tag==='B')return '**'+[...node.childNodes].map(readNode).join('')+'**';if(tag==='OL')return [...node.children].filter(x=>x.tagName==='LI').map((li,i)=>(i+1)+'. '+readNode(li)).join('');if(tag==='UL')return [...node.children].map(readNode).join('');if(tag==='LI'||/^H[1-6]$/.test(tag)||tag==='P'||tag==='DIV')return [...node.childNodes].map(readNode).join('').trim()+'\n';if(tag==='TR')return [...node.children].map(readNode).join('\t')+'\n';if(tag==='TD'||tag==='TH')return [...node.childNodes].map(readNode).join('')+'\t';return [...node.childNodes].map(readNode).join('')};
- txt=[...doc.body.childNodes].map(readNode).join('').replace(/\r/g,'').replace(/\u00a0/g,' ').split('\n').map(x=>x.replace(/[ \t]+/g,' ').trim()).filter(Boolean).join('\n')}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}const h=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;txt=new DOMParser().parseFromString(h.replace(/<\/?strong>/g,'**').replace(/<\/(p|li)>/g,'$&\n'),'text/html').body.textContent}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
 function preview(name,items,bad){
  const r=$('#res'),healthy=[],grave=[];
