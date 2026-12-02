@@ -196,22 +196,50 @@ function burst(el){if(!el)return;const c=['#18B7C7','#F28B3C','#F6F1E9','#4F9CCB
 function poolOf(){const out=BASE.filter(x=>S.tomes.has(x[0])).map(x=>[x[1],x[2],'Tome '+x[0]]);for(const x of IM)if(S.ext.has(x.id))out.push(...x.items.map(i=>[i[0],i[1],x.name]));const seen=new Map(),res=[];for(const x of out){const k=x[0];if(!seen.has(k)){seen.set(k,res.length);res.push(x)}else{const j=seen.get(k);if(!res[j][1].split(' / ').includes(x[1]))res[j][1]+=' / '+x[1]}}return res}
 function settingsSave(){return put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono}})}
 
+
+/* Scène d'accueil : le A flotte au-dessus d'une île dont la pousse monte dans son arche.
+   Chaque couche (.hs-pl) se décale selon --px/--py avec une profondeur --d. Décor masqué aux lecteurs d'écran. */
+function homeScene(){
+ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+ const ell='M2 60 a148 30 0 1 0 296 0 a148 30 0 1 0 -296 0';
+ const sat=op=>`<g transform="rotate(-12 150 60)"><circle r="5" fill="#F28B3C" fill-opacity="${op}" ${calm?'cx="272" cy="72"':''}>${calm?'':`<animateMotion dur="13s" repeatCount="indefinite" path="${ell}"/>`}</circle></g>`;
+ const orbit=(cls,stroke,op,dot)=>`<svg class="hs-orbit ${cls}" viewBox="0 0 300 120" aria-hidden="true"><ellipse cx="150" cy="60" rx="148" ry="30" transform="rotate(-12 150 60)" fill="none" stroke="${stroke}" stroke-opacity="${op}" stroke-width="2"/>${dot}</svg>`;
+ return `<div class="stage home-stage" aria-hidden="true">
+   <div class="hs-pl" style="--d:4"><span class="hs-ring"></span><span class="hs-ring r2"></span><span class="hs-dots"></span></div>
+<div class="hs-pl" style="--d:6"><svg class="hs-clouds back" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 80V40C18 24 44 24 60 38C76 16 108 16 124 36C142 22 168 24 180 40C200 18 236 18 250 38C268 26 294 26 306 40C324 22 356 22 370 38C382 30 392 32 400 38V80Z"/></svg></div>
+      <div class="hs-pl" style="--d:9"><svg class="hs-island" viewBox="0 -66 160 190" aria-hidden="true">
+     <defs>
+      <linearGradient id="hs-grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7DE4E7"/><stop offset="1" stop-color="#0796A8"/></linearGradient>
+      <linearGradient id="hs-rock" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2F5F93"/><stop offset=".55" stop-color="#16345A"/><stop offset="1" stop-color="#0A1B33"/></linearGradient>
+     </defs>
+     <g fill="none" stroke="#6F93BC" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"><path d="M80 100C77 108 82 112 79 118"/><path d="M66 86C62 94 66 99 63 104"/><path d="M96 86C99 93 95 99 98 103"/></g>
+     <path d="M18 24C22 42 36 52 52 70C60 80 70 88 80 100C90 88 100 80 108 70C124 52 138 42 142 24Z" fill="url(#hs-rock)"/>
+     <path d="M30 38C40 52 50 60 60 74" fill="none" stroke="#F6F1E9" stroke-opacity=".2" stroke-width="2" stroke-linecap="round"/>
+     <path d="M17 22C17 12 45 6 80 6C115 6 143 12 143 22C143 30 134 34 126 31C118 36 108 31 100 36C92 40 84 33 76 37C66 41 58 33 50 36C42 38 34 33 28 32C20 33 17 28 17 22Z" fill="url(#hs-grass)"/>
+     <ellipse cx="80" cy="16" rx="50" ry="7" fill="#BDF3F4" fill-opacity=".32"/>
+     <path d="M80 16C80 -6 76 -28 82 -50" fill="none" stroke="url(#am-teal)" stroke-width="4" stroke-linecap="round"/>
+     <path d="M79 -14C62 -16 52 -30 54 -40C70 -38 80 -30 79 -14Z" fill="#18B7C7"/>
+     <path d="M81 -30C98 -34 108 -48 106 -56C90 -54 81 -46 81 -30Z" fill="#7DE4E7"/>
+     <path d="M83 -66L85.5 -59.5L92 -57L85.5 -54.5L83 -48L80.5 -54.5L74 -57L80.5 -59.5Z" fill="#F28B3C"/>
+     <g fill="#2F5F93"><path d="M42 106l5-3 4 4-3 5-6-1z"/><path d="M110 113l4-2 3 3-2 4-5-1z" fill="#1D3E68"/><circle cx="97" cy="124" r="2.2" fill="#F6F1E9" fill-opacity=".5"/></g>
+   </svg></div>
+   <div class="hs-pl" style="--d:14"><div class="hs-rig"><div class="hs-fl">
+     ${orbit('back','#18B7C7',.45,sat(.6))}
+     ${mark()}
+     ${orbit('front','#18B7C7',.95,sat(1))}
+   </div></div></div>
+   <div class="hs-pl" style="--d:24"><svg class="hs-glyph" viewBox="0 0 40 80" aria-hidden="true"><path d="M8 20C8 4 32 4 32 20C32 34 20 36 20 50" fill="none" stroke="url(#am-orange)" stroke-width="9" stroke-linecap="round"/><circle class="dot" cx="20" cy="68" r="5.5" fill="#F28B3C"/></svg></div>
+   <div class="hs-pl" style="--d:18"><svg class="hs-clouds front" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true"><path transform="translate(0 -5)" d="M0 80V50C20 36 40 36 58 48C74 30 100 30 116 46C134 34 160 36 172 50C192 32 222 32 238 48C256 38 280 38 294 50C312 34 344 34 358 48C374 40 390 42 400 48V80Z" fill="#F6B98F" fill-opacity=".55"/><path d="M0 80V50C20 36 40 36 58 48C74 30 100 30 116 46C134 34 160 36 172 50C192 32 222 32 238 48C256 38 280 38 294 50C312 34 344 34 358 48C374 40 390 42 400 48V80Z"/></svg></div>
+  </div>`;
+}
+
 /* ----- Accueil ----- */
 function home(){
  const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,L=lvl(),into=xp%200;
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
-  <div class="stage home-stage" aria-hidden="true">
-   <span class="home-stage-index">A / 01</span>
-   <span class="home-portal"></span>
-   <span class="home-orbit home-orbit-one"></span>
-   <span class="home-orbit home-orbit-two"></span>
-   <span class="home-plinth"></span>
-   <span class="home-orbit-dot"></span>
-   ${mark()}
-   <span class="home-stage-caption">OBJET D’ÉTUDE<br>AMOURSAN STUDIO</span>
-  </div>
+  ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
   <i class="rule"></i>
@@ -355,4 +383,4 @@ async function init(){try{DB=await dbOpen();IM=await all('imports');if(localStor
 init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
-if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const tl={r:0,x:0,y:0};function setTilt(x,y){tl.x=x;tl.y=y;if(tl.r)return;tl.r=requestAnimationFrame(()=>{tl.r=0;document.documentElement.style.setProperty('--rx',(-tl.y*5).toFixed(1)+'deg');document.documentElement.style.setProperty('--ry',(tl.x*7).toFixed(1)+'deg')})}addEventListener('pointermove',e=>setTilt(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1));addEventListener('deviceorientation',e=>{if(e.gamma==null)return;setTilt(Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,((e.beta||45)-45)/30)))});let requested=false;app.addEventListener('click',async e=>{if(!requested&&e.target.closest('#go')){requested=true;try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}})}else{document.documentElement.style.setProperty('--rx','0deg');document.documentElement.style.setProperty('--ry','0deg')}
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const tl={r:0,x:0,y:0};function setTilt(x,y){tl.x=x;tl.y=y;if(tl.r)return;tl.r=requestAnimationFrame(()=>{tl.r=0;document.documentElement.style.setProperty('--rx',(-tl.y*5).toFixed(1)+'deg');document.documentElement.style.setProperty('--px',tl.x.toFixed(3));document.documentElement.style.setProperty('--py',tl.y.toFixed(3));document.documentElement.style.setProperty('--ry',(tl.x*7).toFixed(1)+'deg')})}addEventListener('pointermove',e=>setTilt(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1));addEventListener('deviceorientation',e=>{if(e.gamma==null)return;setTilt(Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,((e.beta||45)-45)/30)))});let requested=false;app.addEventListener('click',async e=>{if(!requested&&e.target.closest('#go')){requested=true;try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}})}else{document.documentElement.style.setProperty('--rx','0deg');document.documentElement.style.setProperty('--ry','0deg')}

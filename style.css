@@ -367,7 +367,10 @@ main[data-view=game] #a:focus{border-color:rgba(24,183,199,.85);box-shadow:0 0 0
 @media(prefers-reduced-motion:reduce){.game-back,.game-back svg{transition:none!important}.art-prism,.art-satellite{animation:none!important}}
 
 
-/* ---------- Accueil : scène surréaliste Amoursan ---------- */
+/* ---------- Accueil : le A qui pousse ---------- */
+/* Une graine de génie : le A flotte au-dessus d'une île minuscule dont la pousse
+   monte dans son arche. Cela raconte l'échelle du jeu (Graine, Pousse, Tige, Fleur, Génie).
+   Les couches bougent en parallaxe avec le gyroscope ou la souris (--px / --py), jamais le contenu. */
 main[data-view="home"]{overflow:hidden}
 main[data-view="home"]::before{
   content:"";position:absolute;z-index:-1;top:1.8rem;right:-7.5rem;width:18rem;height:18rem;
@@ -376,38 +379,40 @@ main[data-view="home"]::before{
 }
 main[data-view="home"] .hero{position:relative}
 main[data-view="home"] .home-stage{
-  position:relative;isolation:isolate;display:block;width:100%;height:12.2rem;aspect-ratio:auto;
-  margin:0 0 1.15rem;perspective:900px;overflow:visible
+  --u:1rem;position:relative;isolation:isolate;display:block;width:100%;
+  height:calc(var(--u)*15);aspect-ratio:auto;margin:0 0 1.1rem;perspective:none;overflow:visible
 }
-.home-stage .mark{
-  position:absolute;z-index:4;left:50%;top:47%;width:min(12.5rem,48vw);height:10.5rem;
-  object-fit:contain;transform:translate(-50%,-50%) rotate(-7deg) translateZ(36px);
-  filter:drop-shadow(0 18px 15px rgba(0,0,0,.32)) drop-shadow(0 0 18px rgba(24,183,199,.12));
-  animation:home-mark-float 7s ease-in-out infinite alternate
-}
-.home-portal{
-  position:absolute;z-index:1;left:50%;top:48%;width:9.4rem;height:9.4rem;
-  border:1px solid rgba(246,241,233,.38);border-radius:48% 52% 44% 56%;
-  transform:translate(-50%,-50%) rotate(29deg) scaleX(.74);
-  box-shadow:inset 0 0 0 12px rgba(246,241,233,.018),0 0 0 1.2rem rgba(24,183,199,.025)
-}
-.home-portal::before{
-  content:"";position:absolute;inset:1.15rem -1.2rem;border:1px solid rgba(242,139,60,.7);
-  border-radius:50%;transform:rotate(-36deg) scaleY(.42)
-}
-.home-orbit{position:absolute;z-index:3;left:50%;top:49%;width:16.5rem;height:4.4rem;border:1px solid rgba(24,183,199,.55);border-radius:50%;transform:translate(-50%,-50%) rotate(-17deg) scaleY(.58);pointer-events:none}
-.home-orbit-two{width:13rem;height:6rem;border-color:rgba(242,139,60,.62);transform:translate(-50%,-50%) rotate(23deg) scaleY(.36)}
-.home-plinth{
-  position:absolute;z-index:2;left:50%;top:79%;width:9.5rem;height:1.3rem;
-  background:linear-gradient(90deg,transparent,rgba(24,183,199,.22) 18%,rgba(246,241,233,.16) 50%,rgba(242,139,60,.3) 82%,transparent);
-  clip-path:polygon(16% 0,84% 0,100% 55%,50% 100%,0 55%);transform:translateX(-50%) rotate(-5deg);
-  filter:blur(.2px)
-}
-.home-orbit-dot{position:absolute;z-index:5;left:calc(50% + 6.4rem);top:22%;width:.62rem;height:.62rem;border-radius:50%;background:var(--orange);box-shadow:0 0 0 5px rgba(242,139,60,.1);animation:home-dot-float 5s ease-in-out infinite alternate}
-.home-stage-index{position:absolute;z-index:0;left:.2rem;top:.1rem;color:rgba(246,241,233,.11);font:800 4.2rem/.9 var(--font);letter-spacing:-.1em;transform:rotate(-9deg)}
-.home-stage-caption{position:absolute;z-index:5;right:.15rem;bottom:.1rem;color:rgba(183,195,211,.72);font:700 .52rem/1.45 var(--font);letter-spacing:.17em;text-align:right}
-@keyframes home-mark-float{from{transform:translate(-50%,-48%) rotate(-7deg) translateZ(28px)}to{transform:translate(-50%,-53%) rotate(-3deg) translateZ(48px)}}
-@keyframes home-dot-float{to{transform:translate(8px,-10px)}}
+.hs-pl{position:absolute;inset:0;pointer-events:none;transition:transform .25s ease-out;
+  transform:translate3d(calc(var(--px,0)*var(--d,0)*1px),calc(var(--py,0)*var(--d,0)*.6px),0)}
+.hs-fl{position:absolute;inset:0}
+.hs-ring{position:absolute;left:50%;top:calc(var(--u)*4.7);width:calc(var(--u)*11);height:calc(var(--u)*11);
+  border:1px solid rgba(246,241,233,.24);border-radius:48% 52% 44% 56%;transform:translate(-50%,-50%) rotate(29deg) scaleX(.74)}
+.hs-ring.r2{width:calc(var(--u)*15.5);height:calc(var(--u)*5);border-color:rgba(242,139,60,.42);border-radius:50%;
+  transform:translate(-50%,-50%) rotate(-24deg)}
+.hs-dots{position:absolute;left:9%;top:14%;width:3px;height:3px;border-radius:50%;background:rgba(246,241,233,.55);
+  box-shadow:calc(var(--u)*2.4) calc(var(--u)*5.6) 0 rgba(246,241,233,.3),calc(var(--u)*17) calc(var(--u)*1.4) 0 rgba(246,241,233,.4),
+  calc(var(--u)*18.5) calc(var(--u)*8.2) 0 rgba(24,183,199,.55),calc(var(--u)*5.6) calc(var(--u)*11.4) 0 rgba(246,241,233,.28)}
+
+.hs-island{position:absolute;left:50%;top:calc(var(--u)*5.6);width:calc(var(--u)*7.7);translate:-50% 0;overflow:visible;
+  animation:hs-isl 8s ease-in-out infinite alternate}
+
+.hs-rig{position:absolute;left:50%;top:calc(var(--u)*4.5);width:min(calc(var(--u)*9.8),42vw);aspect-ratio:6/5;translate:-50% -50%;rotate:-6deg}
+.hs-rig .hs-fl{animation:hs-rig 7s ease-in-out infinite alternate}
+.hs-rig .mark{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:2;filter:drop-shadow(0 14px 12px rgba(0,0,0,.35))}
+.hs-orbit{position:absolute;left:50%;top:58%;width:152%;translate:-50% -50%;overflow:visible;z-index:1}
+.hs-orbit.front{z-index:3}
+.hs-orbit.back{clip-path:inset(0 -10% 50% -10%)}
+.hs-orbit.front{clip-path:inset(50% -10% 0 -10%)}
+
+.hs-glyph{position:absolute;right:4%;top:calc(var(--u)*.4);width:calc(var(--u)*2.6);rotate:14deg;overflow:visible}
+.hs-glyph .dot{transform-box:fill-box;animation:hs-dot 3.6s ease-in-out infinite alternate}
+@keyframes hs-rig{from{transform:translateY(4px)}to{transform:translateY(-5px)}}
+@keyframes hs-isl{from{transform:translateY(-3px)}to{transform:translateY(4px)}}
+@keyframes hs-dot{from{transform:translateY(-2px)}to{transform:translateY(6px)}}
+
+/* Le jeu : la carte reste parfaitement stable. L'inclinaison au gyroscope ne s'applique qu'à l'accueil. */
+main[data-view="game"] .tilt{transform:none}
+
 main[data-view="home"] .title{max-width:11ch;text-wrap:balance}
 main[data-view="home"] .rule{width:3.3rem;height:4px}
 main[data-view="home"] .stats{position:relative;padding-top:.95rem}
@@ -424,18 +429,33 @@ main[data-view="home"] #go{position:relative;overflow:hidden;box-shadow:0 9px 26
 main[data-view="home"] #go::after{content:"";position:absolute;top:-70%;left:-18%;width:1px;height:240%;background:rgba(255,255,255,.28);transform:rotate(28deg);transition:left .45s ease}
 main[data-view="home"] #go:active::after{left:115%}
 @media(min-width:60rem){
-  main[data-view="home"] .home-stage{height:15rem;width:100%;margin-bottom:1.4rem}
-  main[data-view="home"] .home-stage .mark{width:15rem;height:13rem}
-  main[data-view="home"] .home-portal{width:12rem;height:12rem}
-  main[data-view="home"] .home-orbit{width:21rem;height:5rem}
-  main[data-view="home"] .home-orbit-two{width:17rem;height:7rem}
-  main[data-view="home"] .home-stage-index{font-size:5.5rem}
+  main[data-view="home"] .home-stage{--u:1.2rem}
 }
 @media(max-width:23rem){
-  main[data-view="home"] .home-stage{height:10.5rem}
-  .home-stage .mark{height:9rem}
-  .home-orbit{width:14rem}
-  .home-orbit-two{width:11rem}
-  .home-stage-caption{font-size:.45rem}
+  main[data-view="home"] .home-stage{--u:.9rem}
 }
-@media(prefers-reduced-motion:reduce){.home-stage .mark,.home-orbit-dot{animation:none!important}main[data-view="home"] #go::after{display:none}}
+@media(prefers-reduced-motion:reduce){
+  .hs-fl,.hs-island,.hs-glyph .dot{animation:none!important}
+  .hs-pl{transition:none;transform:none}
+  main[data-view="home"] #go::after{display:none}
+}
+
+/* ---------- Accueil v9 : ciel de crépuscule (kit Amoursan 1.1) ---------- */
+/* Le A est la petite figure, le ciel est le grand espace calme. Une seule zone d'atmosphère,
+   uniquement derrière la scène. Texture : grain discret, aucune autre technique. */
+main[data-view="home"]::before{display:none}
+main[data-view="home"] .home-stage{
+  height:calc(var(--u)*18);border-radius:var(--r-xl);overflow:hidden;
+  background:linear-gradient(180deg,#08172B 0%,#1C1A48 44%,#5E4B9C 78%,#E8806E 100%)
+}
+main[data-view="home"] .home-stage::after{
+  content:"";position:absolute;inset:0;z-index:6;pointer-events:none;opacity:.08;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.hs-ring{top:calc(var(--u)*6)}
+.hs-rig{top:calc(var(--u)*5.9)}
+.hs-island{top:calc(var(--u)*7)}
+.hs-dots{top:8%}
+.hs-clouds{position:absolute;left:-20%;bottom:calc(var(--u)*-1);width:140%;height:calc(var(--u)*5.2);fill:#8F7AC4;overflow:visible}
+.hs-clouds.front{height:calc(var(--u)*4.2);fill:#E6A7B8}
+@media(prefers-reduced-motion:reduce){.hs-pl{transform:none!important}}
