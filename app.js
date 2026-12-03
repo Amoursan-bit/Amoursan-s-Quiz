@@ -135,16 +135,73 @@ function isGrave(q,a){
 }
 const stars=s=>s.replace(/\*+/g,'').replace(/\s+/g,' ').trim();
 function boldSegs(s){const o=[];let b=0,buf='';for(const m of s.matchAll(/\*+|[^*]+/g)){const t=m[0];if(t[0]==='*'){if((t.length>>1)%2){if(buf)o.push([buf,b]);buf='';b=!b}}else buf+=t}if(buf)o.push([buf,b]);return o}
-function split(body){const pl=stars(body);let m,last=null;const re=/(?:^|\s)(?:R|R[ée]p|R[ée]ponse)\s*\.?\s*[:/]\s*/gi;while(m=re.exec(pl))last=m;
- if(last&&last.index>0&&last.index+last[0].length<pl.length)return[pl.slice(0,last.index),pl.slice(last.index+last[0].length)];
+function split(body){
+ const pl=stars(body);
+ // Les marqueurs de réponse existent sous plusieurs formes dans les documents : R-, R :, R/,
+ // Rép., Réponse :, etc. On prend le dernier marqueur situé après un énoncé non vide.
+ const re=/(?:(?<=\s)|(?<=[?!.]))(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*)/gi;
+ let m,last=null;while((m=re.exec(pl)))if(m.index>0&&m.index+m[0].length<pl.length)last=m;
+ if(last)return[pl.slice(0,last.index).trim(),pl.slice(last.index+last[0].length).trim()];
  const sg=boldSegs(body),k=sg.map(x=>x[1]&&x[0].trim()?1:0).lastIndexOf(1);
  if(k>=0){const bf=stars(sg.slice(0,k).map(x=>x[0]).join('')),sd=stars(sg[k][0]);if(!sd.includes('?')){if(bf&&(bf.includes('?')||bf.length>25))return[bf,sd]}else{const i=sd.lastIndexOf('?'),t=sd.slice(i+1).trim();if(t)return[bf+' '+sd.slice(0,i+1),t];if(bf.endsWith('?')&&sd.length<90)return[bf,sd]}}
- const i=pl.lastIndexOf('?');if(i>0&&i<pl.length-1){const t=pl.slice(i+1).trim();if(t&&t.length<=200)return[pl.slice(0,i+1),t]}return null}
-function parse(text){const items=[],bad=[],pre=/^\s*(?:-|\d+\s*[-.)])\s*/;let pend=null;
- for(const p of text.replace(/\u00a0/g,' ').split(/\n+/).map(x=>x.trim()).filter(Boolean)){const body=p.replace(pre,''),pl=stars(body);if(!pl)continue;const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\.?\s*[:/]\s*(.+)$/i);if(r){if(pend){items.push([pend,r[1]]);pend=null}continue}
- const s=split(body);if(s){if(pend)bad.push(pend);pend=null;items.push([s[0].trim(),s[1].trim()]);continue}
- if(pend&&((body.trim().startsWith('**')&&pl.length<90)||(!pl.includes('?')&&pl.length<=60))){items.push([pend,pl]);pend=null;continue}if(pend)bad.push(pend);pend=pre.test(p)||pl.includes('?')?pl:null}
- if(pend)bad.push(pend);return{items,bad}}
+ const i=pl.lastIndexOf('?');if(i>0&&i<pl.length-1){const t=pl.slice(i+1).trim();if(t&&t.length<=200)return[pl.slice(0,i+1).trim(),t.replace(/^(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*)/i,'').trim()]}
+ return null;
+}
+function parse(text){
+ const items=[],bad=[],pre=/^\s*(?:[-•]|\d+\s*[-.)])\s*/;
+ const lines=String(text??'').replace(/\u00a0/g,' ').split(/\r?\n+/).map(x=>x.trim()).filter(Boolean);
+ let pend=null,clues=[];
+ const clean=x=>stars(String(x??'')).replace(/\s+/g,' ').trim();
+ const startsQuestion=x=>pre.test(x)||/^\s*(?:qui|que|quel(?:le)?s?|comment|pourquoi|quand|où|combien|en quelle|dans quelle|citez|nommez|identifiez)\b/i.test(clean(x));
+ const isBoldHeading=x=>{const z=boldSegs(x).filter(v=>v[0].trim());return z.length===1&&z[0][1]&&clean(x).length<=100&&!clean(x).includes('?')&&!/^R(?:éponse|ep)?\s*[-:/.]/i.test(clean(x))};
+ const isPlainHeading=(x,next)=>{const z=clean(x);return z.length>1&&z.length<=65&&!z.includes('?')&&!pre.test(z)&&!/^R(?:éponse|ep)?\s*[-:/.]/i.test(z)&&!!next&&startsQuestion(next)};
+ const flush=()=>{if(clues.length){bad.push(clues.join('\n'));clues=[]}if(pend){bad.push(pend);pend=null}};
+ const scoreLine=x=>{const m=clean(x).match(/^(\d+)\s*(?:pts?|points?)?\s*[-–—]\s*(.+)$/i);return m?{n:Number(m[1]),text:m[2].trim()}:null};
+ for(let i=0;i<lines.length;i++){
+  const raw=lines[i],body=raw.replace(pre,''),pl=clean(body),next=lines[i+1]||'';
+  if(!pl)continue;
+  // Certaines manches d'identification donnent plusieurs indices à points décroissants
+  // (40/30/20/10 ou 4/3/2/1), puis une réponse unique. On conserve tous les indices ensemble.
+  const score=scoreLine(raw),nextScore=scoreLine(next);
+  if(!clues.length&&score&&nextScore&&score.n>nextScore.n){clues.push(score.text);continue}
+  if(clues.length){
+   if(score){const scoredInline=split(score.text);if(scoredInline&&scoredInline[1]){clues.push(scoredInline[0]);items.push([clues.join('\n'),scoredInline[1]]);clues=[]}else clues.push(score.text);continue}
+   const answerLine=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
+   const inline=split(body);
+   if(answerLine){items.push([clues.join('\n'),answerLine[1].trim()]);clues=[];continue}
+   if(inline&&inline[1]){clues.push(inline[0].replace(/^\s*\d+\s*(?:pts?|points?)?\s*[-–—]\s*/,''));items.push([clues.join('\n'),inline[1]]);clues=[];continue}
+   if(isBoldHeading(raw)||isPlainHeading(raw,next)){flush();continue}
+   // Les indices peuvent être coupés sur plusieurs paragraphes ; on les conserve sans les réécrire.
+   if(!startsQuestion(raw)&&!pre.test(raw)&&pl.length<=500){clues.push(pl);continue}
+   flush();
+  }
+  // Les titres de rubrique sont des blocs à part entière, pas des réponses courtes.
+  // Le gras est un indice fort ; à défaut, un intitulé court précédant une nouvelle question numérotée.
+  if(isBoldHeading(raw)||(!pend&&isPlainHeading(raw,next))){flush();continue}
+  const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
+  if(r){if(pend){items.push([pend,r[1].trim()]);pend=null}continue}
+  const s=split(body);
+  if(s&&s[0]&&s[1]){if(pend&&(/[,;:]\s*$|[-–—]\s*$|(?:à|au|aux|de|du|des|dans|sur|par|pour|que|qui|et|ou|avec|sans|en|l['’]|d['’])$/i.test(pend)||/^[a-zà-öø-ÿ]/.test(clean(body))) ){items.push([pend+' '+s[0].trim(),s[1].trim()]);pend=null}else{flush();items.push([s[0].trim(),s[1].trim()])}continue}
+  if(pend){
+   // Certains rédacteurs coupent un même énoncé sur plusieurs paragraphes Word.
+   // On rattache la ligne suivante si la précédente se termine sur une préposition/liaison
+   // ou si la continuation commence en minuscule ; un marqueur de réponse sur la suite est conservé.
+   const incomplete=/[,;:]\s*$|[-–—]\s*$|(?:à|au|aux|de|du|des|dans|sur|par|pour|que|qui|et|ou|avec|sans|en|l['’]|d['’])$/i.test(pend);
+   const continuation=/^[a-zà-öø-ÿ]/.test(pl);
+   if(!incomplete&&!continuation&&isPlainHeading(raw,next)){flush();continue}
+   if(incomplete||continuation){
+    const continued=split(body);
+    if(continued&&continued[1]){items.push([pend+' '+continued[0].trim(),continued[1].trim()]);pend=null;continue}
+    pend+=' '+pl;continue;
+   }
+   if(!startsQuestion(raw)&&pl.length<=240){items.push([pend,pl]);pend=null;continue}
+   flush();
+  }
+  if(startsQuestion(raw)||pl.includes('?'))pend=pl;
+ }
+ flush();
+ return{items,bad};
+}
 /*END*/
 
 /* ===== Application : données, état, interface ===== */
@@ -345,9 +402,11 @@ function docxToText(html){
  const d=new DOMParser().parseFromString(html.replace(/<\/?strong>/g,'**'),'text/html');
  d.querySelectorAll('tr').forEach(tr=>{
   const c=[...tr.children].map(x=>x.textContent.replace(/\s+/g,' ').trim());
-  if(c.length<3)return;
-  const [pt,q,...r]=c,a=r.join(' ').trim(),p=d.createElement('p');
-  p.textContent=/^(?:pts?|n°?)$/i.test(pt)&&/^question/i.test(q)?'':(a?q+' Réponse : '+a:q);
+  if(c.length<2)return;
+  const header=/^(?:pts?|n°?)?$/i.test(c[0])&&/^question/i.test(c[1])&&/^réponse/i.test(c[2]||'');
+  const q=c.length>=3?c[1]:c[0],a=(c.length>=3?c.slice(2):c.slice(1)).filter(Boolean).join(' ').trim();
+  const p=d.createElement('p');
+  p.textContent=header?'':(a?q+' Réponse : '+a:q);
   tr.replaceWith(p);
  });
  d.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
