@@ -338,13 +338,29 @@ async function end(){
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
 }
 
+/* Word → texte pour le parseur. Les tableaux « Pt | Question | Réponse » deviennent une ligne « Question Réponse : … »
+   (le numéro est écarté) ; chaque bloc (paragraphe, titre, cellule, saut de ligne) finit sur un retour à la ligne,
+   sinon une réponse en titre ou en cellule se collait au numéro ou à la rubrique suivante. */
+function docxToText(html){
+ const d=new DOMParser().parseFromString(html.replace(/<\/?strong>/g,'**'),'text/html');
+ d.querySelectorAll('tr').forEach(tr=>{
+  const c=[...tr.children].map(x=>x.textContent.replace(/\s+/g,' ').trim());
+  if(c.length<3)return;
+  const [pt,q,...r]=c,a=r.join(' ').trim(),p=d.createElement('p');
+  p.textContent=/^(?:pts?|n°?)$/i.test(pt)&&/^question/i.test(q)?'':(a?q+' Réponse : '+a:q);
+  tr.replaceWith(p);
+ });
+ d.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+ d.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,td,th,div').forEach(el=>el.append('\n'));
+ return d.body.textContent;
+}
 /* ----- Import ----- */
 const backBtn=()=>`<button class="back" id="back">${ICON.back}Retour</button>`;
 function importView(){
  app.dataset.view='import';
  app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx ou .txt. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md" aria-label="Choisir un fichier"></div><div id="res"></div>`;
  $('#back').onclick=()=>go(home);
- $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}const h=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;txt=new DOMParser().parseFromString(h.replace(/<\/?strong>/g,'**').replace(/<\/(p|li)>/g,'$&\n'),'text/html').body.textContent}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
 function preview(name,items,bad){
  const r=$('#res'),healthy=[],grave=[];
