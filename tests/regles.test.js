@@ -74,4 +74,12 @@ const p4=T.parse('6- Quel endroit fréquenté par les taphophiles, peut-être de
 if(!p4.items.some(x=>x[0].includes('Paris, du Père Lachaise')&&x[1]==='Les cimetières')||!p4.items.some(x=>x[0].includes('dans le sous-titrage')&&x[1]==='La vélotypie')){failures++;console.error('énoncé coupé entre paragraphes non reconstitué',p4)}
 
 
+
+// Réponses explicites sur un paragraphe séparé : elles ne doivent jamais être
+// confondues avec un titre de rubrique avant la question suivante.
+const p5=T.parse('1- Ce lundi, une ingénieure devient la première femme à diriger le Canal de Panama. Qui est-elle ?\nR- Ilya Espino de Marotta\n2- Quelle astronaute française a marqué l’histoire spatiale ?Réponse : Sophie Adenot');
+if(!p5.items.some(x=>x[0].includes('Canal de Panama')&&x[1]==='Ilya Espino de Marotta')){failures++;console.error('réponse R- sur ligne séparée non reconnue',p5)}
+if(!p5.items.some(x=>x[0].includes('astronaute française')&&x[1]==='Sophie Adenot')){failures++;console.error('préfixe Réponse : conservé dans une réponse accolée',p5)}
+if(p5.items.some(x=>/^R-?\s/i.test(x[1])||/^Réponse\s*:/i.test(x[1]))){failures++;console.error('préfixe de réponse conservé',p5)}
+
 console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
