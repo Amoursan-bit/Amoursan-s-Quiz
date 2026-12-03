@@ -227,13 +227,36 @@ function parse(text){
  return{items,bad};
 }
 function pdfFaceToParserText(lines){
- let pending=[],active=false;const converted=[];
- for(const line of lines){
-  if(/^\s*(?:Face-à-face|Thème\s*:)/i.test(line)){active=true;pending=[];continue}
-  if(/^\s*Jeu\s+décisif\b/i.test(line)){active=true;pending=[];continue}
+ // Détecte les blocs descriptifs à partir de leur structure, pas d'une seule
+ // formulation : un intitulé de rubrique ouvre un bloc, une ligne-réponse le ferme.
+ const src=lines.map(x=>String(x??'').replace(/\u00a0/g,' ').trim()).filter(Boolean);
+ const marker=/^(?:(?:je\s+suis|je\s+me\s+nomme|mon\s+nom\s+est|je\s+m'appelle|réponse(?:\s+attendue)?|reponse(?:\s+attendue)?|solution|answer|il\s+s'agit\s+de|c'est|nom)\s*[:：–—-]\s*)(.+)$/i;
+ const inline=/(?:^|\s)(?:je\s+suis|je\s+me\s+nomme|mon\s+nom\s+est|je\s+m'appelle|réponse(?:\s+attendue)?|reponse(?:\s+attendue)?|solution|answer)\s*[:：–—-]\s*(.+)$/i;
+ const section=/^(?:face[\s-]*à[\s-]*face|face[\s-]*a[\s-]*face|jeu\s+décisif|jeu\s+decisif|identification|description(?:s)?\s+à\s+deviner)\b/i;
+ const heading=/^(?:thème|theme|sujet|rubrique|catégorie|categorie|topic|category)\s*(?:n[°o.]?\s*\d+\s*)?[:#-]/i;
+ let active=false,pending=[],converted=[];
+ const flush=(answer)=>{
+  const body=pending.join(' ').replace(/\s+/g,' ').trim();pending=[];
+  if(body&&answer){
+   const cleanBody=/^(?:qui|que)\s+suis-je\s*\?/i.test(body)?body:body;
+   converted.push(cleanBody+' R- '+answer.trim());
+  }
+ };
+ for(let i=0;i<src.length;i++){
+  const line=src[i];
+  if(section.test(line)||/^(?:qui|que)\s+suis-je\s*\?/i.test(line)){active=true;pending=[];continue}
+  if(heading.test(line)){active=true;pending=[];continue}
   if(!active)continue;
-  const answer=String(line).match(/^Je\s+suis\s*:\s*(.+)$/i);
-  if(answer){if(pending.length){const body=pending.join(' ');const prefix=/^\s*(?:Qui|Que)\s+suis-je\s*\?/i.test(body)?'':'Qui suis-je ? ';converted.push(prefix+body+' R- '+answer[1])}pending=[];continue}
+  const answer=line.match(marker);
+  if(answer){flush(answer[1]);continue}
+  const inLine=line.match(inline);
+  if(inLine&&pending.length){pending.push(line.slice(0,inLine.index).trim());flush(inLine[1]);continue}
+  // Certains documents omettent le libellé de réponse : une ligne autonome,
+  // courte et majoritairement en capitales peut clore le bloc descriptif.
+  const upper=line.replace(/[^\p{L}\p{N}]/gu,'');
+  const looksLikeAnswer=pending.join(' ').length>80&&line.length<=90&&upper.length>=2&&upper===upper.toLocaleUpperCase('fr-FR')&&!/[?]$/.test(line)&&!heading.test(line);
+  if(looksLikeAnswer){flush(line);continue}
+  if(heading.test(line)){pending=[];continue}
   pending.push(line);
  }
  return converted.length?converted.join('\n'):null;
@@ -285,11 +308,11 @@ async function readPdfText(file){
    const x=item.transform[4],y=item.transform[5],size=Math.hypot(item.transform[2],item.transform[3])||10;
    let row=rows.find(r=>Math.abs(r.y-y)<=Math.max(2,size*.22));
    if(!row){row={y,parts:[]};rows.push(row)}
-   row.parts.push({x,text:item.str,width:item.width||0});
+   row.parts.push({x,text:item.str,width:item.width||0,size});
   }
   rows.sort((a,b)=>b.y-a.y);
   const table=pdfRowsToTableText(rows,page.view?.[2]||595);
-  const lines=rows.map(row=>{row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;for(const part of row.parts){const gap=right===null?0:part.x-right;if(line&&gap>1.5&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';line+=part.text;right=part.x+part.width}return line.trim()}).filter(Boolean);
+  const lines=rows.map(row=>{row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;for(const part of row.parts){const gap=right===null?0:part.x-right,spaceThreshold=Math.max(1.5,(part.size||10)*.23);if(line&&gap>spaceThreshold&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';line+=part.text;right=part.x+part.width}return line.trim()}).filter(Boolean);
   // Les questionnaires de type « Qui suis-je ? » et « Face-à-face » placent la
   // réponse dans un paragraphe séparé : reconstituer le bloc avant le parseur générique.
   const face=pdfFaceToParserText(lines);
