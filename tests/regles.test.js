@@ -1,6 +1,7 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const h=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8'),core=h.split('/*CORE*/')[1].split('/*END*/')[0];
-eval(core+';globalThis.T={check,parse,tokens,numerize,repair,isGrave,pretty,canonicals,pdfTextToParserText}');
+eval(core+';globalThis.T={check,parse,tokens,numerize,repair,isGrave,pretty,canonicals,pdfTextToParserText,pdfRowsToTableText,pdfFaceToParserText}');
+const importHelpers=h.slice(h.indexOf('function csvToParserText'),h.indexOf('/* ----- Import ----- */'));eval(importHelpers+';globalThis.I={csvToParserText,rtfToText,jsonToParserText}');
 let failures=0;function t(g,a,w,label){const got=!!T.check(g,a);if(got!==w){failures++;console.error('ECHEC',label||`${g} / ${a}`,`attendu ${w}, obtenu ${got}`)}}
 t('de Gaulle','Charles de Gaulle',true);t('Gaulle','Charles de Gaulle',true);t('Charles','Charles de Gaulle',false);
 t('de La Fontaine','Jean de La Fontaine',true);t('Jean de La Fontaine','Jean de La Fontaine',true);
@@ -88,4 +89,25 @@ if(pdfParsed.items.length!==3){failures++;console.error('PDF : nombre de fiches 
 if(!pdfParsed.items.some(x=>x[0].startsWith('Question de la lettre R')&&x[1]==='Réponse de R')){failures++;console.error('PDF : énumération R. confondue avec le marqueur R-',pdfParsed)}
 if(!pdfParsed.items.some(x=>x[0].startsWith('Première question répartie sur deux lignes')&&x[1]==='Première réponse')){failures++;console.error('PDF : question multiligne non reconstituée',pdfParsed)}
 
+// PDF en tableau à deux colonnes : association des réponses et reconstruction des lignes.
+const csv=I.csvToParserText('Question;Réponse\n\"Quelle ville ?\";Paris');
+if(!csv.includes('Quelle ville ? R- Paris')){failures++;console.error('CSV question/réponse non reconnu',csv)}
+const json=I.jsonToParserText('[{\"question\":\"Quelle ville ?\",\"answer\":\"Paris\"}]');
+if(!json.includes('Quelle ville ? R- Paris')){failures++;console.error('JSON question/réponse non reconnu',json)}
+const rtf=I.rtfToText('{\\rtf1\\ansi Quelle ville ?\\par R- Paris}');
+if(!rtf.includes('Quelle ville ?')||!rtf.includes('R- Paris')){failures++;console.error('RTF non reconnu',rtf)}
+const tableRows=[
+ {y:100,parts:[{x:29,text:'1 '},{x:46,text:'Quelle ville est la capitale de la France ?'},{x:455,text:'PARIS'}]},
+ {y:90,parts:[{x:46,text:'La question continue sur cette ligne.'}]},
+ {y:80,parts:[{x:29,text:'2 '},{x:46,text:'Quel est le plus grand océan ?'},{x:455,text:'PACIFIQUE'}]},
+ {y:70,parts:[{x:29,text:'3 '},{x:46,text:'Question trois ?'},{x:455,text:'REPONSE TROIS'}]},
+ {y:60,parts:[{x:29,text:'4 '},{x:46,text:'Question quatre ?'},{x:455,text:'REPONSE QUATRE'}]},
+ {y:50,parts:[{x:29,text:'5 '},{x:46,text:'Question cinq ?'},{x:455,text:'REPONSE CINQ'}]}
+];
+const tableText=T.pdfRowsToTableText(tableRows,595),tableParsed=T.parse(tableText||'');
+const faceText=T.pdfFaceToParserText(['Face-à-face','Thème : Botanique','Plante décrite sur plusieurs lignes.','Je suis : LE TREFLE']);
+const faceParsed=T.parse(faceText||'');
+if(!faceParsed.items.some(x=>x[0].includes('Plante décrite')&&x[1]==='LE TREFLE')){failures++;console.error('PDF Face-à-face non reconnu',faceText,faceParsed)}
+if(!tableParsed.items.some(x=>x[0].includes('capitale de la France')&&x[0].includes('continue sur cette ligne')&&x[1]==='PARIS')){failures++;console.error('PDF tableau/multiligne non reconnu',tableText,tableParsed)}
+if(!tableParsed.items.some(x=>x[0].includes('plus grand océan')&&x[1]==='PACIFIQUE')){failures++;console.error('PDF deuxième ligne de tableau non reconnue',tableParsed)}
 console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
