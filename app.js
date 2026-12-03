@@ -105,7 +105,8 @@ function repair(q,a){
  let Q=String(q??'').trim(),A=String(a??'').trim();
  const i=Q.lastIndexOf('?'),tail=i>=0?Q.slice(i+1).trim():'';
  if(i>=0&&tail){
-  if(/^\((?:dix)\)$/i.test(tail))Q=Q.slice(0,i+1);
+  if(/^(?:\*\s*)?voir\s+(?:(?:la\s+)?(?:photo|image|illustration|document|carte)\b|p(?:age)?\.?\s*\d+)/i.test(tail)){}
+  else if(/^\((?:dix)\)$/i.test(tail))Q=Q.slice(0,i+1);
   else if(/^[«"]$/.test(tail)||tail==='(')Q=Q.slice(0,i+1);
   else if(tail.endsWith('(')&&A.endsWith(')')){A=tail.slice(0,-1).trim()+' ('+A.slice(0,-1).trim()+')';Q=Q.slice(0,i+1)}
   else if(tail.endsWith('/')){A=A+' / '+tail.slice(0,-1).trim();Q=Q.slice(0,i+1)}
@@ -130,7 +131,7 @@ function isGrave(q,a){
  if(/\b(nommez-en|citez-en|deux autres)\b/i.test(q))return'énumération incomplète';
  if(/\bde et\b/i.test(q))return'énoncé corrompu : « de et »';
  if(/\baccepter\b/i.test(q)&&!q.includes('?'))return'note accepter intégrée à l’énoncé';
- const i=q.lastIndexOf('?');if(i>=0){const tail=q.slice(i+1).trim();if(tail&&tail.length<=40&&!/^\((traduction|en fait)\b/i.test(tail))return'queue parasite après le point d’interrogation'}
+ const i=q.lastIndexOf('?');if(i>=0){const tail=q.slice(i+1).trim();const externalVisual=/^(?:\*\s*)?voir\s+(?:(?:la\s+)?(?:photo|image|illustration|document|carte)\b|p(?:age)?\.?\s*\d+)/i.test(tail);if(tail&&tail.length<=40&&!externalVisual&&!/^\((traduction|en fait)\b/i.test(tail))return'queue parasite après le point d’interrogation'}
  return null;
 }
 const stars=s=>s.replace(/\*+/g,'').replace(/\s+/g,' ').trim();
@@ -139,7 +140,7 @@ function split(body){
  const pl=stars(body);
  // Les marqueurs de réponse existent sous plusieurs formes dans les documents : R-, R :, R/,
  // Rép., Réponse :, etc. On prend le dernier marqueur situé après un énoncé non vide.
- const re=/(?:(?<=\s)|(?<=[?!.]))(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*|Réponse\s*[:：]\s*|Solution\s*[:：]\s*|Je\s+suis\s*[:：]\s*)/gi;
+ const re=/(?:(?<=\s)|(?<=[?!.]))(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*|Réponse(?:\s+attendue)?\s*[:：–—-]\s*|Solution\s*[:：–—-]\s*|Je\s+suis\s*[:：–—-]\s*|Je\s+m['’]appelle\s*[:：–—-]\s*|Mon\s+nom\s+est\s*[:：–—-]\s*|Il\s+s['’]agit\s+de\s*[:：–—-]\s*|C['’]est\s*[:：–—-]\s*)/gi;
  let m,last=null;while((m=re.exec(pl)))if(m.index>0&&m.index+m[0].length<pl.length)last=m;
  if(last)return[pl.slice(0,last.index).trim(),pl.slice(last.index+last[0].length).trim()];
  const sg=boldSegs(body),k=sg.map(x=>x[1]&&x[0].trim()?1:0).lastIndexOf(1);
@@ -150,8 +151,8 @@ function split(body){
 function pdfTextToParserText(text){
  const lines=String(text??'').replace(/\u00a0/g,' ').split(/\r?\n+/).map(x=>x.trim()).filter(Boolean);
  const out=[],pending=[];let started=false,answers=0;
- const marker=/^(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse\s*[:：]|Solution\s*[:：]|Je\s+suis\s*[:：])\s*(.*)$/i;
- const inlineMarker=/^(.*?)\s+(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse\s*[:：]|Solution\s*[:：]|Je\s+suis\s*[:：])\s*(.+)$/i;
+ const marker=/^(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse(?:\s+attendue)?\s*[:：–—-]|Solution\s*[:：–—-]|Je\s+suis\s*[:：–—-]|Je\s+m['’]appelle\s*[:：–—-]|Mon\s+nom\s+est\s*[:：–—-]|Il\s+s['’]agit\s+de\s*[:：–—-]|C['’]est\s*[:：–—-])\s*(.*)$/i;
+ const inlineMarker=/^(.*?)\s+(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse(?:\s+attendue)?\s*[:：–—-]|Solution\s*[:：–—-]|Je\s+suis\s*[:：–—-]|Je\s+m['’]appelle\s*[:：–—-]|Mon\s+nom\s+est\s*[:：–—-]|Il\s+s['’]agit\s+de\s*[:：–—-]|C['’]est\s*[:：–—-])\s*(.+)$/i;
  const flushAnswer=(answer)=>{
   let q=pending.join(' ').replace(/\s+/g,' ').trim();pending.length=0;
   q=q.replace(/^[A-Z]\.\s*/,'');
@@ -226,7 +227,7 @@ function parse(text){
  flush();
  return{items,bad};
 }
-function pdfFaceToParserText(lines){
+function pdfFaceToParserText(lines,initialActive=false){
  // Détecte les blocs descriptifs à partir de leur structure, pas d'une seule
  // formulation : un intitulé de rubrique ouvre un bloc, une ligne-réponse le ferme.
  const src=lines.map(x=>String(x??'').replace(/\u00a0/g,' ').trim()).filter(Boolean);
@@ -234,18 +235,19 @@ function pdfFaceToParserText(lines){
  const inline=/(?:^|\s)(?:je\s+suis|je\s+me\s+nomme|mon\s+nom\s+est|je\s+m'appelle|réponse(?:\s+attendue)?|reponse(?:\s+attendue)?|solution|answer)\s*[:：–—-]\s*(.+)$/i;
  const section=/^(?:face[\s-]*à[\s-]*face|face[\s-]*a[\s-]*face|jeu\s+décisif|jeu\s+decisif|identification|description(?:s)?\s+à\s+deviner)\b/i;
  const heading=/^(?:thème|theme|sujet|rubrique|catégorie|categorie|topic|category)\s*(?:n[°o.]?\s*\d+\s*)?[:#-]/i;
- let active=false,pending=[],converted=[];
+ let active=!!initialActive,pending=[],converted=[];
  const flush=(answer)=>{
   const body=pending.join(' ').replace(/\s+/g,' ').trim();pending=[];
   if(body&&answer){
    const cleanBody=/^(?:qui|que)\s+suis-je\s*\?/i.test(body)?body:body;
-   converted.push(cleanBody+' R- '+answer.trim());
+   const cleanAnswer=answer.trim().replace(/\s*\(\s*\*[^)]*\)\s*$/,'').replace(/-\s+/g,'-').trim();
+   converted.push(cleanBody+' R- '+cleanAnswer);
   }
  };
  for(let i=0;i<src.length;i++){
   const line=src[i];
   if(section.test(line)||/^(?:qui|que)\s+suis-je\s*\?/i.test(line)){active=true;pending=[];continue}
-  if(heading.test(line)){active=true;pending=[];continue}
+  if(heading.test(line)){if(active)pending=[];continue}
   if(!active)continue;
   const answer=line.match(marker);
   if(answer){flush(answer[1]);continue}
@@ -262,25 +264,28 @@ function pdfFaceToParserText(lines){
  return converted.length?converted.join('\n'):null;
 }
 function pdfRowsToTableText(rows,pageWidth){
- const cut=pageWidth*.75;
+ const cut=pageWidth*.65;
  const rightStarts=rows.flatMap(r=>r.parts.filter(p=>p.x>=cut).map(p=>p.x));
  const clustered=rightStarts.some(x=>rightStarts.filter(y=>Math.abs(y-x)<18).length>=5);
  if(!clustered)return null;
  const out=[];let q='',a='';
- const flush=()=>{const question=q.replace(/^\s*\d+\s*/, '').replace(/\s+/g,' ').trim();const answer=a.replace(/\s+/g,' ').trim();if(question&&answer)out.push(question.replace(/^\s*[?!.]?\s*\d+\s*/, '')+' R- '+answer);else if(question)out.push(question);q='';a=''};
+ const flush=()=>{let question=q.replace(/^\s*\d+\s*/, '').replace(/\s+/g,' ').trim();question=question.replace(/\s+\*\s*\([^)]*\)\s*$/,'').trim();const answer=a.replace(/\s+/g,' ').replace(/-\s+/g,'-').trim();if(question&&answer)out.push(question.replace(/^\s*[?!.]?\s*\d+\s*/, '')+' R- '+answer);else if(question)out.push(question);q='';a=''};
  for(const row of rows){
   const ordered=row.parts.slice().sort((a,b)=>a.x-b.x);
   const left=ordered.filter(p=>p.x<cut).map(p=>p.text).join(' ').replace(/\s+/g,' ').trim();
   const right=ordered.filter(p=>p.x>=cut).map(p=>p.text).join(' ').replace(/\s+/g,' ').trim();
   if(!left&&!right)continue;
+  if(/^(?:Jeu[ -]décisif\b|Face[ -àa]\s*face\b)/i.test(left)){if(q&&a)flush();break}
   if(/^(?:Thème\b|Club\b|Auteur\b|Date\b|Pts?\b|Question\b|9 points gagnants\b|4 à la suite\b)/i.test(left)){if(q&&a)flush();continue}
+  // Les notes de bas de tableau ne font pas partie de l'énoncé.
+  if(/^\s*\(?\s*\*/.test(left)){continue}
   if(right){
-   if(left){if(q&&a&&/^\s*[?!.]?\s*\d+\s+\S/.test(left))flush();q+=(q?' ':'')+left;a+=(a?' ':'')+right}
+   if(left){if(q&&a&&/^\s*[?!.]?\s*\d{1,2}\s+\S/.test(left))flush();q+=(q?' ':'')+left;a+=(a?' ':'')+right}
    else if(q)a+=(a?' ':'')+right;
    continue;
   }
   if(left){
-   if(/^\s*[?!.]?\s*\d+\s+\S/.test(left)&&q&&a)flush();
+   if(/^\s*[?!.]?\s*\d{1,2}\s+\S/.test(left)&&q&&a)flush();
    q+=(q?' ':'')+left;
   }
  }
@@ -299,7 +304,7 @@ async function readPdfText(file){
  pdfjs.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
  const data=new Uint8Array(await file.arrayBuffer());
  const doc=await pdfjs.getDocument({data}).promise;
- const pages=[];let extractedChars=0;
+ const pages=[];let extractedChars=0,faceMode=false;
  for(let n=1;n<=doc.numPages;n++){
   const page=await doc.getPage(n),content=await page.getTextContent(),rows=[];
   for(const item of content.items){
@@ -315,7 +320,11 @@ async function readPdfText(file){
   const lines=rows.map(row=>{row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;for(const part of row.parts){const gap=right===null?0:part.x-right,spaceThreshold=Math.max(1.5,(part.size||10)*.23);if(line&&gap>spaceThreshold&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';line+=part.text;right=part.x+part.width}return line.trim()}).filter(Boolean);
   // Les questionnaires de type « Qui suis-je ? » et « Face-à-face » placent la
   // réponse dans un paragraphe séparé : reconstituer le bloc avant le parseur générique.
-  const face=pdfFaceToParserText(lines);
+  // Un même feuillet peut contenir un tableau puis un jeu descriptif.
+  // Ne jamais exécuter les deux extracteurs sur la même page : cela duplique
+  // les fiches et peut rattacher le jeu descriptif à la dernière ligne du tableau.
+  const face=pdfFaceToParserText(lines,faceMode);
+  if(lines.some(line=>/^(?:Face[\s-]*à[\s-]*face|Face[\s-]*a[\s-]*face|Jeu\s+décisif|Jeu\s+decisif|Identification|Descriptions?\s+à\s+deviner)\b/i.test(line)))faceMode=true;
   pages.push([table,face].filter(Boolean).join('\n')||pdfTextToParserText(lines.join('\n')));
  }
  if(extractedChars<20)throw new Error('Ce PDF semble être un scan ou un document sans texte sélectionnable. Il faut lui appliquer un OCR avant de pouvoir importer ses questions.');
@@ -572,18 +581,25 @@ function importView(){
  $('#back').onclick=()=>go(home);
  $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else if(/\.(?:html?)$/i.test(f.name)){const d=new DOMParser().parseFromString(await f.text(),'text/html');txt=docxToText(d.body.innerHTML)}else if(/\.csv$/i.test(f.name)){txt=csvToParserText(await f.text())}else if(/\.rtf$/i.test(f.name)){txt=rtfToText(await f.text())}else if(/\.json$/i.test(f.name)){txt=jsonToParserText(await f.text())}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
+function importReviewReason(q){
+ // A text-only question that explicitly depends on an external visual/source is not
+ // safe to import as a self-contained card: keep it visible, but unchecked by default.
+ if(/\b(?:photo|image|illustration|document|carte)\s+(?:jointe?|ci[- ]jointe?|ci[- ]dessus)|\bvoir\s+(?:la\s+)?(?:photo|image|illustration|document|carte)\b|\bvoir\s+(?:p(?:age)?\.?\s*\d+)/i.test(q))return'énoncé dépendant d’un visuel ou d’une page externe non intégré à la fiche';
+ return null;
+}
 function preview(name,items,bad){
- const r=$('#res'),healthy=[],grave=[];
- for(const [q0,a0] of items){const[q,a]=repair(q0,a0),reason=isGrave(q,a);(reason?grave:healthy).push({q,a,reason,checked:true})}
- r.innerHTML=`<h2>Aperçu</h2><p class="muted">${healthy.length} fiches saines · ${grave.length} fiches écartées · ${bad.length} non lues</p>
+ const r=$('#res'),healthy=[],grave=[],review=[];
+ for(const [q0,a0] of items){const[q,a]=repair(q0,a0),reason=isGrave(q,a),warning=reason?null:importReviewReason(q);if(reason)grave.push({q,a,reason});else if(warning)review.push({q,a,reason:warning});else healthy.push({q,a})}
+ r.innerHTML=`<h2>Aperçu</h2><p class="muted">${healthy.length} fiches saines · ${review.length} à vérifier · ${grave.length} fiches écartées · ${bad.length} non lues</p>
  <h3>Fiches ajoutables</h3><div class="preview">${healthy.map((x,i)=>`<label><input type="checkbox" data-i="${i}" checked><span>${esc(x.q)}<b>${esc(x.a)}</b></span></label>`).join('')||'<p class="empty">Aucune fiche saine.</p>'}</div>
+ <h3>Fiches à vérifier</h3><div class="preview">${review.map((x,i)=>`<label><input type="checkbox" data-review="${i}"><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></label>`).join('')||'<p class="empty">Aucune.</p>'}</div>
  <h3>Fiches refusées</h3><div class="preview bad">${grave.map(x=>`<p><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></p>`).join('')||'<p class="empty">Aucune.</p>'}</div>
- <p class="sm muted" style="margin-top:.75rem">Si cet aperçu est faux, n’ajoute pas ce fichier.</p>
+ <p class="sm muted" style="margin-top:.75rem">Les fiches à vérifier ne sont pas sélectionnées automatiquement. Contrôle le texte et les éventuelles pièces visuelles avant de les ajouter.</p>
  <div class="field-block"><label class="lbl" for="nm">Nom de la liste</label><input id="nm" value="${esc(name)}"></div>
  <div class="row"><button class="btn" id="add" ${healthy.length?'':'disabled'}>Ajouter</button></div><p class="err" id="e"></p>`;
- const update=()=>{$('#add').disabled=!r.querySelector('[data-i]:checked')};
- r.querySelectorAll('[data-i]').forEach(x=>x.onchange=update);
- $('#add').onclick=async()=>{const selected=[...r.querySelectorAll('[data-i]:checked')].map(x=>healthy[+x.dataset.i]).map(x=>[x.q,x.a]);if(!selected.length)return;const id='x'+Date.now();await put('imports',{id,name:$('#nm').value.trim()||name,items:selected,created:Date.now()});IM=await all('imports');S.ext.add(id);await settingsSave();go(home)}
+ const update=()=>{$('#add').disabled=!r.querySelector('[data-i]:checked, [data-review]:checked')};
+ r.querySelectorAll('[data-i], [data-review]').forEach(x=>x.onchange=update);
+ $('#add').onclick=async()=>{const selected=[...r.querySelectorAll('[data-i]:checked')].map(x=>healthy[+x.dataset.i]).concat([...r.querySelectorAll('[data-review]:checked')].map(x=>review[+x.dataset.review])).map(x=>[x.q,x.a]);if(!selected.length)return;const id='x'+Date.now();await put('imports',{id,name:$('#nm').value.trim()||name,items:selected,created:Date.now()});IM=await all('imports');S.ext.add(id);await settingsSave();go(home)}
 }
 
 /* ----- Listes, historique, révision ----- */

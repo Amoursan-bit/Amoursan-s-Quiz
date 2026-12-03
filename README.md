@@ -67,10 +67,11 @@ Le nettoyage répare uniquement les textes présents, retire les fiches graves e
 
 ## Import et gestion des listes
 
-Les fichiers `.docx`, `.txt` et `.md` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné.
+Les fichiers `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.rtf` et `.html` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné. Le PDF est lu par PDF.js ; les tableaux sont reconstruits à partir de leur position sur la page et les manches descriptives sont regroupées jusqu’à leur ligne de réponse. Les colonnes de réponses sont détectées même lorsqu’elles commencent avant les trois quarts de la page. Les PDF scannés sans couche texte restent non pris en charge : ils nécessitent un OCR.
 
 L’aperçu distingue :
 - les fiches saines, affichées et cochées par défaut ;
+- les fiches à vérifier, notamment celles qui dépendent d’une photo, d’une image ou d’une page externe ; elles sont décochées par défaut ;
 - les fiches graves, affichées avec leur raison, sans possibilité de les sélectionner ;
 - les lignes non reconnues.
 
@@ -124,3 +125,15 @@ Le projet peut être hébergé comme site statique sur un hébergement HTTPS. Au
 - Les imports, révisions, préférences et historiques restent propres au navigateur et à l'appareil : ils ne sont pas synchronisés entre amis.
 
 Le service worker nécessite HTTPS (ou `localhost` en développement). L'ouverture directe de `index.html` avec `file://` reste utile pour les tests locaux, mais l'installation PWA et le mode hors connexion nécessitent un hébergement HTTPS.
+
+
+### Vérification de non-régression PDF PBC
+
+Le jeu 8 PBC est couvert par `tests/pbc-regression.test.js` et son jeu de données de référence extrait du PDF fourni. Le test vérifie les 64 couples question-réponse des pages 2 à 6 (à partir de « 4 à la suite »), contrôle les repères de chaque énoncé et l’ordre de toutes les réponses, puis vérifie le classement de l’aperçu : 63 fiches saines, 1 fiche à vérifier et 0 fiche rejetée. La question sur Danuta Danielsson conserve sa référence à la photo de la page 4 sans contaminer la réponse « LA SUEDE » ; elle reste à vérifier au lieu d’être importée automatiquement comme fiche autonome. Les notes explicatives en bas de page ne doivent pas être absorbées dans les énoncés ou les réponses.
+
+Lancer les tests avec Node.js depuis la racine du projet :
+
+```bash
+node tests/regles.test.js
+node tests/pbc-regression.test.js
+```
