@@ -8,7 +8,7 @@ const APP_FILES = [
   './app.js',
   './manifest.webmanifest',
   './assets-amoursan-logo.png',
-  './Assets/amoursan-quiz-world.webp',
+  './assets/amoursan-quiz-world.webp',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
