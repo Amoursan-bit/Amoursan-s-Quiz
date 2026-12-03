@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const h=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8'),core=h.split('/*CORE*/')[1].split('/*END*/')[0];
-eval(core+';globalThis.T={check,parse,tokens,numerize,repair,isGrave,pretty,canonicals}');
+eval(core+';globalThis.T={check,parse,tokens,numerize,repair,isGrave,pretty,canonicals,pdfTextToParserText}');
 let failures=0;function t(g,a,w,label){const got=!!T.check(g,a);if(got!==w){failures++;console.error('ECHEC',label||`${g} / ${a}`,`attendu ${w}, obtenu ${got}`)}}
 t('de Gaulle','Charles de Gaulle',true);t('Gaulle','Charles de Gaulle',true);t('Charles','Charles de Gaulle',false);
 t('de La Fontaine','Jean de La Fontaine',true);t('Jean de La Fontaine','Jean de La Fontaine',true);
@@ -81,5 +81,11 @@ const p5=T.parse('1- Ce lundi, une ingénieure devient la première femme à dir
 if(!p5.items.some(x=>x[0].includes('Canal de Panama')&&x[1]==='Ilya Espino de Marotta')){failures++;console.error('réponse R- sur ligne séparée non reconnue',p5)}
 if(!p5.items.some(x=>x[0].includes('astronaute française')&&x[1]==='Sophie Adenot')){failures++;console.error('préfixe Réponse : conservé dans une réponse accolée',p5)}
 if(p5.items.some(x=>/^R-?\s/i.test(x[1])||/^Réponse\s*:/i.test(x[1]))){failures++;console.error('préfixe de réponse conservé',p5)}
+// PDF : une lettre d'énumération « R. » ne doit jamais être prise pour « R- ».
+const pdfSample=T.pdfTextToParserText('GÉNIE EN HERBE\nSérie 1\nA. Première question répartie\nsur deux lignes ?\nR- Première réponse\nR. Question de la lettre R, sur plusieurs lignes ?\nR- Réponse de R\nSérie 2\nB. Dernière question ?\nRéponse : Dernière réponse');
+const pdfParsed=T.parse(pdfSample);
+if(pdfParsed.items.length!==3){failures++;console.error('PDF : nombre de fiches incorrect',pdfParsed)}
+if(!pdfParsed.items.some(x=>x[0].startsWith('Question de la lettre R')&&x[1]==='Réponse de R')){failures++;console.error('PDF : énumération R. confondue avec le marqueur R-',pdfParsed)}
+if(!pdfParsed.items.some(x=>x[0].startsWith('Première question répartie sur deux lignes')&&x[1]==='Première réponse')){failures++;console.error('PDF : question multiligne non reconstituée',pdfParsed)}
 
 console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
