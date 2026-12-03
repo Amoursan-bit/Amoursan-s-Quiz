@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v18';
+const CACHE_NAME = 'amoursan-quiz-v19';
 const APP_FILES = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const APP_FILES = [
   './app.js',
   './manifest.webmanifest',
   './assets-amoursan-logo.png',
+  './assets/amoursan-quiz-world.webp',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

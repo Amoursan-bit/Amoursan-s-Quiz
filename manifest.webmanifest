@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Amoursan’s Quiz",
   "short_name": "Amoursan Quiz",
-  "description": "Jeu de questions et de révision Amoursan.",
+  "description": "Un terrain de jeu graphique pour entraîner sa culture générale.",
   "lang": "fr-FR",
   "start_url": "./",
   "scope": "./",
@@ -14,7 +14,7 @@
       "src": "icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "icons/icon-512.png",
