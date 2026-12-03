@@ -110,4 +110,38 @@ const faceParsed=T.parse(faceText||'');
 if(!faceParsed.items.some(x=>x[0].includes('Plante décrite')&&x[1]==='LE TREFLE')){failures++;console.error('PDF Face-à-face non reconnu',faceText,faceParsed)}
 if(!tableParsed.items.some(x=>x[0].includes('capitale de la France')&&x[0].includes('continue sur cette ligne')&&x[1]==='PARIS')){failures++;console.error('PDF tableau/multiligne non reconnu',tableText,tableParsed)}
 if(!tableParsed.items.some(x=>x[0].includes('plus grand océan')&&x[1]==='PACIFIQUE')){failures++;console.error('PDF deuxième ligne de tableau non reconnue',tableParsed)}
+
+// Séries descriptives : titres et formulations de réponse variables.
+const faceVariants=T.pdfFaceToParserText([
+ 'Descriptions à deviner',
+ 'Sujet : Botanique',
+ 'Plante herbacée décrite sur plusieurs lignes, emblème du scoutisme féminin.',
+ 'Je me nomme : LE TREFLE',
+ 'Sujet : Histoire',
+ 'Personnage historique décrit dans un long paragraphe de plus de quatre-vingts caractères.',
+ 'Mon nom est : NAPOLEON',
+ 'Sujet : Géographie',
+ 'Monument terrestre décrit par plusieurs indices et situé en Chine.',
+ 'Réponse attendue : LA GRANDE MURAILLE DE CHINE'
+]);
+const faceVariantParsed=T.parse(faceVariants||'');
+if(faceVariantParsed.items.length!==3){failures++;console.error('blocs descriptifs à formulations variables non reconnus',faceVariants,faceVariantParsed)}
+if(!faceVariantParsed.items.some(x=>x[0].includes('Plante herbacée')&&x[1]==='LE TREFLE')){failures++;console.error('variante Je me nomme non reconnue',faceVariantParsed)}
+if(!faceVariantParsed.items.some(x=>x[0].includes('Personnage historique')&&x[1]==='NAPOLEON')){failures++;console.error('variante Mon nom est non reconnue',faceVariantParsed)}
+if(!faceVariantParsed.items.some(x=>x[0].includes('Monument terrestre')&&x[1]==='LA GRANDE MURAILLE DE CHINE')){failures++;console.error('variante Réponse attendue non reconnue',faceVariantParsed)}
+const pbcFace=T.pdfFaceToParserText([
+ 'Face-à-face','Thème : Botanique (72 mots)',
+ 'Plante herbacée de la famille des Fabacées, de petite taille, parfois rampante et très répandue en Eurasie.',
+ 'Je suis : LE TREFLE',
+ 'Thème : Musique (73 mots)',
+ 'Chanteur né en 1944, mon dernier album est sorti de façon posthume ; mon vrai nom est Klaus Sperber.',
+ 'Je suis : NOMI (KLAUS)',
+ 'Thème : Religion (70 mots)',
+ 'Mot associé à la parabole du bon samaritain ; je désigne un sentiment de compassion pour la misère d’autrui.',
+ 'Je suis : LA MISERICORDE'
+]);
+const pbcParsed=T.parse(pbcFace||'');
+if(pbcParsed.items.length!==3||pbcParsed.bad.length){failures++;console.error('cas de référence PBC : segmentation incorrecte',pbcFace,pbcParsed)}
+if(!pbcParsed.items.some(x=>x[1]==='NOMI (KLAUS)')||!pbcParsed.items.some(x=>x[1]==='LA MISERICORDE')){failures++;console.error('PBC : fiches Nomi/Miséricorde fusionnées',pbcParsed)}
+
 console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
