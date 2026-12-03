@@ -139,7 +139,7 @@ function split(body){
  const pl=stars(body);
  // Les marqueurs de réponse existent sous plusieurs formes dans les documents : R-, R :, R/,
  // Rép., Réponse :, etc. On prend le dernier marqueur situé après un énoncé non vide.
- const re=/(?:(?<=\s)|(?<=[?!.]))(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*)/gi;
+ const re=/(?:(?<=\s)|(?<=[?!.]))(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*|Réponse\s*[:：]\s*|Solution\s*[:：]\s*|Je\s+suis\s*[:：]\s*)/gi;
  let m,last=null;while((m=re.exec(pl)))if(m.index>0&&m.index+m[0].length<pl.length)last=m;
  if(last)return[pl.slice(0,last.index).trim(),pl.slice(last.index+last[0].length).trim()];
  const sg=boldSegs(body),k=sg.map(x=>x[1]&&x[0].trim()?1:0).lastIndexOf(1);
@@ -150,8 +150,8 @@ function split(body){
 function pdfTextToParserText(text){
  const lines=String(text??'').replace(/\u00a0/g,' ').split(/\r?\n+/).map(x=>x.trim()).filter(Boolean);
  const out=[],pending=[];let started=false,answers=0;
- const marker=/^R(?:éponse|ep(?:onse)?)?\s*[-:/–—]\s*(.*)$/i;
- const inlineMarker=/^(.*?)\s+R(?:éponse|ep(?:onse)?)?\s*[-:/–—]\s*(.+)$/i;
+ const marker=/^(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse\s*[:：]|Solution\s*[:：]|Je\s+suis\s*[:：])\s*(.*)$/i;
+ const inlineMarker=/^(.*?)\s+(?:R(?:éponse|ep(?:onse)?)?\s*[-:/–—]|Réponse\s*[:：]|Solution\s*[:：]|Je\s+suis\s*[:：])\s*(.+)$/i;
  const flushAnswer=(answer)=>{
   let q=pending.join(' ').replace(/\s+/g,' ').trim();pending.length=0;
   q=q.replace(/^[A-Z]\.\s*/,'');
@@ -188,7 +188,7 @@ function parse(text){
   if(!clues.length&&score&&nextScore&&score.n>nextScore.n){clues.push(score.text);continue}
   if(clues.length){
    if(score){const scoredInline=split(score.text);if(scoredInline&&scoredInline[1]){clues.push(scoredInline[0]);items.push([clues.join('\n'),scoredInline[1]]);clues=[]}else clues.push(score.text);continue}
-   const answerLine=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
+   const answerLine=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r|solution|je\s+suis)\s*[-:/.–—:：]\s*(.+)$/i);
    const inline=split(body);
    if(answerLine){items.push([clues.join('\n'),answerLine[1].trim()]);clues=[];continue}
    if(inline&&inline[1]){clues.push(inline[0].replace(/^\s*\d+\s*(?:pts?|points?)?\s*[-–—]\s*/,''));items.push([clues.join('\n'),inline[1]]);clues=[];continue}
@@ -199,7 +199,7 @@ function parse(text){
   }
   // Une ligne de réponse explicite doit être traitée AVANT la détection des titres :
   // « R- Ilya… » peut sinon être pris pour un titre court placé avant la question suivante.
-  const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
+  const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r|solution|je\s+suis)\s*[-:/.–—:：]\s*(.+)$/i);
   if(r){if(pend){items.push([pend,r[1].trim()]);pend=null}continue}
   // Les titres de rubrique sont des blocs à part entière, pas des réponses courtes.
   // Le gras est un indice fort ; à défaut, un intitulé court précédant une nouvelle question numérotée.
@@ -226,10 +226,49 @@ function parse(text){
  flush();
  return{items,bad};
 }
+function pdfFaceToParserText(lines){
+ let pending=[],active=false;const converted=[];
+ for(const line of lines){
+  if(/^\s*(?:Face-à-face|Thème\s*:)/i.test(line)){active=true;pending=[];continue}
+  if(/^\s*Jeu\s+décisif\b/i.test(line)){active=true;pending=[];continue}
+  if(!active)continue;
+  const answer=String(line).match(/^Je\s+suis\s*:\s*(.+)$/i);
+  if(answer){if(pending.length){const body=pending.join(' ');const prefix=/^\s*(?:Qui|Que)\s+suis-je\s*\?/i.test(body)?'':'Qui suis-je ? ';converted.push(prefix+body+' R- '+answer[1])}pending=[];continue}
+  pending.push(line);
+ }
+ return converted.length?converted.join('\n'):null;
+}
+function pdfRowsToTableText(rows,pageWidth){
+ const cut=pageWidth*.75;
+ const rightStarts=rows.flatMap(r=>r.parts.filter(p=>p.x>=cut).map(p=>p.x));
+ const clustered=rightStarts.some(x=>rightStarts.filter(y=>Math.abs(y-x)<18).length>=5);
+ if(!clustered)return null;
+ const out=[];let q='',a='';
+ const flush=()=>{const question=q.replace(/^\s*\d+\s*/, '').replace(/\s+/g,' ').trim();const answer=a.replace(/\s+/g,' ').trim();if(question&&answer)out.push(question.replace(/^\s*[?!.]?\s*\d+\s*/, '')+' R- '+answer);else if(question)out.push(question);q='';a=''};
+ for(const row of rows){
+  const ordered=row.parts.slice().sort((a,b)=>a.x-b.x);
+  const left=ordered.filter(p=>p.x<cut).map(p=>p.text).join(' ').replace(/\s+/g,' ').trim();
+  const right=ordered.filter(p=>p.x>=cut).map(p=>p.text).join(' ').replace(/\s+/g,' ').trim();
+  if(!left&&!right)continue;
+  if(/^(?:Thème\b|Club\b|Auteur\b|Date\b|Pts?\b|Question\b|9 points gagnants\b|4 à la suite\b)/i.test(left)){if(q&&a)flush();continue}
+  if(right){
+   if(left){if(q&&a&&/^\s*[?!.]?\s*\d+\s+\S/.test(left))flush();q+=(q?' ':'')+left;a+=(a?' ':'')+right}
+   else if(q)a+=(a?' ':'')+right;
+   continue;
+  }
+  if(left){
+   if(/^\s*[?!.]?\s*\d+\s+\S/.test(left)&&q&&a)flush();
+   q+=(q?' ':'')+left;
+  }
+ }
+ if(q)flush();
+ return out.length?out.join('\n'):null;
+}
 /*END*/
 
 // Lecture PDF à la demande : le reste de l'application ne charge pas PDF.js.
 // La bibliothèque et son worker sont épinglés à la même version.
+
 async function readPdfText(file){
  const version='4.10.38',base=`https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/`;
  let pdfjs;
@@ -237,10 +276,11 @@ async function readPdfText(file){
  pdfjs.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
  const data=new Uint8Array(await file.arrayBuffer());
  const doc=await pdfjs.getDocument({data}).promise;
- const pages=[];
+ const pages=[];let extractedChars=0;
  for(let n=1;n<=doc.numPages;n++){
   const page=await doc.getPage(n),content=await page.getTextContent(),rows=[];
   for(const item of content.items){
+   if(item.str)extractedChars+=item.str.trim().length;
    if(!item.str||!item.str.trim()||!item.transform)continue;
    const x=item.transform[4],y=item.transform[5],size=Math.hypot(item.transform[2],item.transform[3])||10;
    let row=rows.find(r=>Math.abs(r.y-y)<=Math.max(2,size*.22));
@@ -248,17 +288,15 @@ async function readPdfText(file){
    row.parts.push({x,text:item.str,width:item.width||0});
   }
   rows.sort((a,b)=>b.y-a.y);
-  pages.push(rows.map(row=>{
-   row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;
-   for(const part of row.parts){
-    const gap=right===null?0:part.x-right;
-    if(line&&gap>1.5&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';
-    line+=part.text;right=part.x+part.width;
-   }
-   return line.trim();
-  }).filter(Boolean).join('\n'));
+  const table=pdfRowsToTableText(rows,page.view?.[2]||595);
+  const lines=rows.map(row=>{row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;for(const part of row.parts){const gap=right===null?0:part.x-right;if(line&&gap>1.5&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';line+=part.text;right=part.x+part.width}return line.trim()}).filter(Boolean);
+  // Les questionnaires de type « Qui suis-je ? » et « Face-à-face » placent la
+  // réponse dans un paragraphe séparé : reconstituer le bloc avant le parseur générique.
+  const face=pdfFaceToParserText(lines);
+  pages.push([table,face].filter(Boolean).join('\n')||pdfTextToParserText(lines.join('\n')));
  }
- return pdfTextToParserText(pages.join('\n'));
+ if(extractedChars<20)throw new Error('Ce PDF semble être un scan ou un document sans texte sélectionnable. Il faut lui appliquer un OCR avant de pouvoir importer ses questions.');
+ return pages.join('\n');
 }
 
 /* ===== Application : données, état, interface ===== */
@@ -470,13 +508,46 @@ function docxToText(html){
  d.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,td,th,div').forEach(el=>el.append('\n'));
  return d.body.textContent;
 }
+function csvToParserText(text){
+ const sample=String(text).split(/\r?\n/,3).join('\n'),delims=[';','\t',','];
+ const delimiter=delims.reduce((best,d)=>sample.split(d).length>sample.split(best).length?d:best,delims[0]);
+ const rows=[];let row=[],cell='',quoted=false;
+ for(let i=0;i<String(text).length;i++){
+  const c=String(text)[i];
+  if(c==='"'&&quoted&&String(text)[i+1]==='"'){cell+='"';i++;continue}
+  if(c==='"'){quoted=!quoted;continue}
+  if(!quoted&&c===delimiter){row.push(cell.trim());cell='';continue}
+  if(!quoted&&(c==='\n'||c==='\r')){if(c==='\r'&&String(text)[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))rows.push(row);row=[];cell='';continue}
+  cell+=c;
+ }
+ row.push(cell.trim());if(row.some(Boolean))rows.push(row);
+ if(rows.length<2)return String(text);
+ const headers=rows[0].map(x=>x.toLocaleLowerCase('fr'));
+ let qi=headers.findIndex(x=>/question|énoncé|enonce|intitulé|intitule|libellé|libelle/.test(x));
+ let ai=headers.findIndex(x=>/réponse|reponse|answer|solution/.test(x));
+ const hasHeader=qi>=0&&ai>=0;if(!hasHeader){qi=0;ai=1}
+ const out=rows.slice(hasHeader?1:0).map(r=>[r[qi]||'',r[ai]||'']).filter(x=>x[0]&&x[1]).map(([q,a])=>q+' R- '+a);
+ return out.length?out.join('\n'):String(text);
+}
+function rtfToText(text){
+ return String(text).replace(/\\'[0-9a-f]{2}/gi,m=>String.fromCharCode(parseInt(m.slice(2),16)))
+  .replace(/\\par[d]?\b/g,'\n').replace(/\\line\b/g,'\n').replace(/\\tab\b/g,'\t')
+  .replace(/\\u(-?\d+)\??/g,(_,n)=>String.fromCharCode((Number(n)+65536)%65536))
+  .replace(/\\[a-zA-Z]+-?\d* ?/g,'').replace(/\\([{}\\])/g,'$1')
+  .replace(/[{}]/g,'').replace(/\r/g,'').replace(/\n{3,}/g,'\n\n').trim();
+}
+function jsonToParserText(text){
+ try{const data=JSON.parse(text),rows=Array.isArray(data)?data:(data.questions||data.items||data.data||[]);if(!Array.isArray(rows))return String(text);
+  const out=rows.map(x=>Array.isArray(x)?[x[0],x[1]]:[x.question??x.q??x.enonce??x.énoncé,x.answer??x.a??x.reponse??x.réponse]).filter(x=>x[0]&&x[1]).map(([q,a])=>String(q)+' R- '+String(a));return out.length?out.join('\n'):String(text)
+ }catch(_){return String(text)}
+}
 /* ----- Import ----- */
 const backBtn=()=>`<button class="back" id="back">${ICON.back}Retour</button>`;
 function importView(){
  app.dataset.view='import';
- app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx, .txt ou .pdf. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md,.pdf,application/pdf" aria-label="Choisir un fichier"></div><div id="res"></div>`;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .pdf, .docx, .txt, .md, .csv, .json, .rtf ou .html. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md,.pdf,.csv,.json,.rtf,.html,.htm,application/pdf,text/plain,text/csv,text/html,application/rtf" aria-label="Choisir un fichier"></div><div id="res"></div>`;
  $('#back').onclick=()=>go(home);
- $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else if(/\.(?:html?)$/i.test(f.name)){const d=new DOMParser().parseFromString(await f.text(),'text/html');txt=docxToText(d.body.innerHTML)}else if(/\.csv$/i.test(f.name)){txt=csvToParserText(await f.text())}else if(/\.rtf$/i.test(f.name)){txt=rtfToText(await f.text())}else if(/\.json$/i.test(f.name)){txt=jsonToParserText(await f.text())}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
 function preview(name,items,bad){
  const r=$('#res'),healthy=[],grave=[];
