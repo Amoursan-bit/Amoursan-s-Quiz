@@ -175,11 +175,13 @@ function parse(text){
    if(!startsQuestion(raw)&&!pre.test(raw)&&pl.length<=500){clues.push(pl);continue}
    flush();
   }
+  // Une ligne de réponse explicite doit être traitée AVANT la détection des titres :
+  // « R- Ilya… » peut sinon être pris pour un titre court placé avant la question suivante.
+  const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
+  if(r){if(pend){items.push([pend,r[1].trim()]);pend=null}continue}
   // Les titres de rubrique sont des blocs à part entière, pas des réponses courtes.
   // Le gras est un indice fort ; à défaut, un intitulé court précédant une nouvelle question numérotée.
   if(isBoldHeading(raw)||(!pend&&isPlainHeading(raw,next))){flush();continue}
-  const r=pl.match(/^\W*(?:r[ée]ponses?|r[ée]p\.?|r)\s*[-:/.–—]\s*(.+)$/i);
-  if(r){if(pend){items.push([pend,r[1].trim()]);pend=null}continue}
   const s=split(body);
   if(s&&s[0]&&s[1]){if(pend&&(/[,;:]\s*$|[-–—]\s*$|(?:à|au|aux|de|du|des|dans|sur|par|pour|que|qui|et|ou|avec|sans|en|l['’]|d['’])$/i.test(pend)||/^[a-zà-öø-ÿ]/.test(clean(body))) ){items.push([pend+' '+s[0].trim(),s[1].trim()]);pend=null}else{flush();items.push([s[0].trim(),s[1].trim()])}continue}
   if(pend){
