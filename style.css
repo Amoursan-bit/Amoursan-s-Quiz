@@ -792,3 +792,74 @@ main.in{animation:fade-in .25s var(--ease)}
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   .q span{opacity:1}
 }
+
+
+/* ---------- AMOURSAN / correctifs lisibilité & image d'accueil ---------- */
+/* Le texte saisi reste toujours lisible, même avec le clavier mobile ouvert. */
+main[data-view="game"] input[type="text"],
+main[data-view="game"] input:not([type]),
+main[data-view="game"] input[type="search"],
+main[data-view="game"] textarea,
+main[data-view="game"] select {
+  color:#F7F3E9 !important;
+  -webkit-text-fill-color:#F7F3E9 !important;
+  caret-color:#F28B76 !important;
+  background:#102746 !important;
+  border:2px solid #27B9C5 !important;
+  box-shadow:0 0 0 3px rgba(39,185,197,.13), inset 0 0 0 1px rgba(255,255,255,.06) !important;
+}
+main[data-view="game"] input::placeholder,
+main[data-view="game"] textarea::placeholder {
+  color:rgba(247,243,233,.58) !important;
+  -webkit-text-fill-color:rgba(247,243,233,.58) !important;
+}
+main[data-view="game"] input:focus,
+main[data-view="game"] textarea:focus {
+  outline:3px solid #F28B76 !important;
+  outline-offset:3px !important;
+}
+main[data-view="game"] input::selection,
+main[data-view="game"] textarea::selection {
+  background:#F28B76;color:#102746;
+}
+
+/* Une vraie scène illustrée remplace le A géant sur fond vide. */
+main[data-view="home"] .home-stage {
+  position:relative;
+  min-height:clamp(260px,54vw,440px);
+  aspect-ratio:1.72;
+  overflow:hidden;
+  background-color:#172A79;
+  background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAwIDcwMCI+CjxkZWZzPgogPGxpbmVhckdyYWRpZW50IGlkPSJza3kiIHgyPSIwIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzE0MmI2MyIvPjxzdG9wIG9mZnNldD0iLjQ4IiBzdG9wLWNvbG9yPSIjNGU0Yzg4Ii8+PHN0b3Agb2Zmc2V0PSIuNzgiIHN0b3AtY29sb3I9IiNmMDhiNzgiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNmN2NkYmQiLz48L2xpbmVhckdyYWRpZW50PgogPGxpbmVhckdyYWRpZW50IGlkPSJ3YXRlciIgeDI9IjAiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjZjVhMThiIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTcyYTc5Ii8+PC9saW5lYXJHcmFkaWVudD4KIDxsaW5lYXJHcmFkaWVudCBpZD0id2FsbCIgeDI9IjEiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjZjdlNmQ3Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZDViOWIyIi8+PC9saW5lYXJHcmFkaWVudD4KIDxmaWx0ZXIgaWQ9ImdyYWluIj48ZmVUdXJidWxlbmNlIHR5cGU9ImZyYWN0YWxOb2lzZSIgYmFzZUZyZXF1ZW5jeT0iLjgiIG51bU9jdGF2ZXM9IjIiIHN0aXRjaFRpbGVzPSJzdGl0Y2giLz48ZmVDb2xvck1hdHJpeCB2YWx1ZXM9IjEgMCAwIDAgMCAwIDEgMCAwIDAgMCAwIDEgMCAwIDAgMCAwIC4wOSAwIi8+PC9maWx0ZXI+CjwvZGVmcz4KPHJlY3Qgd2lkdGg9IjEyMDAiIGhlaWdodD0iNzAwIiBmaWxsPSJ1cmwoI3NreSkiLz4KPGNpcmNsZSBjeD0iODc1IiBjeT0iMTkwIiByPSIxMTgiIGZpbGw9IiNmN2NkYmQiIG9wYWNpdHk9Ii45MiIvPgo8Y2lyY2xlIGN4PSI4NDIiIGN5PSIxNTgiIHI9IjExOCIgZmlsbD0iI2Y3Y2RiZCIgb3BhY2l0eT0iLjE4Ii8+CjxwYXRoIGQ9Ik0wIDQ5MCBRMTgwIDM5MCAzNjAgNDc1IFQ3MzAgNDU1IFQxMjAwIDQzNSBWNzAwIEgwWiIgZmlsbD0iIzI1MmQ2OSIgb3BhY2l0eT0iLjY4Ii8+CjxwYXRoIGQ9Ik0wIDU0NSBRMjMwIDQ4MCA0NjAgNTQ1IFQ5MDAgNTE1IFQxMjAwIDUzNSBWNzAwIEgwWiIgZmlsbD0idXJsKCN3YXRlcikiIG9wYWNpdHk9Ii43NSIvPgo8cGF0aCBkPSJNOTAgMTIwIEg1MDAgVjU2NSBIOTBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNmN2U2ZDciIHN0cm9rZS13aWR0aD0iMyIgb3BhY2l0eT0iLjMiLz4KPHBhdGggZD0iTTE4MCA1NjUgVjMyMCBRMTgwIDE4MCAzMjAgMTgwIFE0NjAgMTgwIDQ2MCAzMjAgVjU2NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjdlNmQ3IiBzdHJva2Utd2lkdGg9IjM0Ii8+CjxwYXRoIGQ9Ik0xODAgNTY1IFYzMjAgUTE4MCAxODAgMzIwIDE4MCBRNDYwIDE4MCA0NjAgMzIwIFY1NjUiIGZpbGw9IiMxODJlNzAiIG9wYWNpdHk9Ii4zNSIvPgo8cGF0aCBkPSJNNzYwIDcwMCBWMzgwIEgxMTEwIFY3MDAiIGZpbGw9InVybCgjd2FsbCkiLz4KPHBhdGggZD0iTTgzNSA3MDAgVjQ1NSBRODM1IDQwNSA4ODUgNDA1IEg5ODUgUTEwMzUgNDA1IDEwMzUgNDU1IFY3MDAiIGZpbGw9IiMxNzJhNzkiLz4KPHBhdGggZD0iTTg2MCA3MDAgVjQ1OCBRODYwIDQzMCA4ODggNDMwIEg5ODIgUTEwMTAgNDMwIDEwMTAgNDU4IFY3MDAiIGZpbGw9IiNmMThiNzYiLz4KPHBhdGggZD0iTTAgNjI1IEwxMjAwIDYyNSIgc3Ryb2tlPSIjZjdlNmQ3IiBzdHJva2Utd2lkdGg9IjIiIG9wYWNpdHk9Ii40NSIvPgo8cGF0aCBkPSJNNjIwIDkwIEM2NzAgMTQ1IDY4NSAxOTAgNjcwIDI0NSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjI4Yjc2IiBzdHJva2Utd2lkdGg9IjQiLz4KPGVsbGlwc2UgY3g9IjYyMCIgY3k9IjcyIiByeD0iMzAiIHJ5PSI0MiIgZmlsbD0iI2YyOGI3NiIvPgo8cGF0aCBkPSJNNjIwIDExMiBRNjI1IDE4MCA2NzAgMjQ1IiBmaWxsPSJub25lIiBzdHJva2U9IiNmN2U2ZDciIHN0cm9rZS13aWR0aD0iMS41IiBvcGFjaXR5PSIuOCIvPgo8cGF0aCBkPSJNMCAwSDEyMDBWNzAwSDBaIiBmaWxsPSJ0cmFuc3BhcmVudCIgZmlsdGVyPSJ1cmwoI2dyYWluKSIgb3BhY2l0eT0iLjMiLz4KPGcgc3Ryb2tlPSIjZjdlNmQ3IiBvcGFjaXR5PSIuNTUiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik00MCA0MGg4ME00MCA0MHY4ME0xMTYwIDQwaC04ME0xMTYwIDQwdjgwTTQwIDY2MGg4ME00MCA2NjB2LTgwIi8+PC9nPgo8ZyBmaWxsPSIjZjdlNmQ3IiBvcGFjaXR5PSIuOCI+PGNpcmNsZSBjeD0iNTcwIiBjeT0iMzE1IiByPSIzIi8+PGNpcmNsZSBjeD0iMTEwMCIgY3k9IjI4NSIgcj0iMiIvPjxjaXJjbGUgY3g9IjcxMCIgY3k9IjYxMCIgcj0iMiIvPjwvZz4KPC9zdmc+");
+  background-size:cover;
+  background-position:center 48%;
+  border:1px solid #172A79;
+  box-shadow:10px 10px 0 #172A79;
+}
+main[data-view="home"] .home-stage::before {
+  content:"";
+  position:absolute;inset:0;z-index:2;
+  background:linear-gradient(90deg,rgba(12,27,65,.12),transparent 58%),linear-gradient(0deg,rgba(15,28,67,.35),transparent 45%);
+  pointer-events:none;
+  transform:none;
+  text-shadow:none;
+}
+main[data-view="home"] .home-stage::after {
+  content:"AMOURSAN  /  ENTRE LE RÉEL ET L'IMAGINAIRE";
+  right:1.2rem;bottom:1rem;
+  transform:none;transform-origin:initial;
+  padding:.55rem .7rem;
+  background:#172A79;color:#F7CDBD;
+  font-size:.58rem;letter-spacing:.16em;
+}
+main[data-view="home"] .home-stage .hs-pl {display:none!important}
+@media(max-width:760px){
+  main[data-view="home"] .home-stage {
+    min-height:0;
+    aspect-ratio:1.28;
+    background-position:54% center;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  main[data-view="home"] .home-stage::before {transition:none}
+}
