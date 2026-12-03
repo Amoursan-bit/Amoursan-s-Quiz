@@ -58,4 +58,20 @@ const src=fs.readFileSync(path.join(__dirname,'..','questions.js'),'utf8'),sandb
 if(!Array.isArray(sandbox.window.HERBIER)){failures++;console.error('questions.js invalide')}
 else{for(const [tom,q,a] of sandbox.window.HERBIER){if(T.isGrave(q,a)){failures++;console.error('fiche grave restante',tom,q,a);break}if(/voleur de bicyclette/i.test(q)&&/Zavattini/i.test(a)){failures++;console.error('Zavattini conservé')}}}
 if(!T.check('de Gaulle','Charles de Gaulle')){failures++;console.error('de Gaulle non accepté')}
+// Tests ciblés du parseur d'import : marqueurs R-, titres de rubrique et réponses sans marqueur.
+const p1=T.parse('2- Après des mois de direction collégiale, qui est élu à la tête du Hamas ? R- Khalil Al-Hayya\nSports\n1- Quel sprinteur canadien fut déchu de sa médaille ? Ben Johnson\nCinéma\n1- Quel arbitre a inventé les cartons ? R- Ken Aston');
+const has=(q,a)=>p1.items.some(x=>x[0].includes(q)&&x[1]===a);
+if(!has('Hamas','Khalil Al-Hayya')){failures++;console.error('import R- non reconnu',p1)}
+if(!has('sprinteur','Ben Johnson')){failures++;console.error('réponse sans marqueur non reconnue',p1)}
+if(!has('arbitre','Ken Aston')){failures++;console.error('R- après point d’interrogation non reconnu',p1)}
+if(p1.items.some(x=>x[1]==='Sports'||x[1]==='Cinéma')){failures++;console.error('titre de rubrique absorbé comme réponse',p1)}
+const p2=T.parse('1- Question avec réponse sur une ligne ?Réponse : Sophie Adenot\n**Mots-croisés**\n2- Autre question ? R/ Spire');
+if(!p2.items.some(x=>x[1]==='Sophie Adenot')||!p2.items.some(x=>x[1]==='Spire')){failures++;console.error('marqueurs accolés ou R/ non reconnus',p2)}
+const p3=T.parse('Sports\n1- Question de sport ? R- Réponse A\nCasse-tête\n40 pts – Premier indice sans réponse\n30 pts – Deuxième indice\n20 pts – Troisième indice\n10 pts – Dernier indice R- Réponse B\nCinéma\n1- Question de cinéma ? R - Réponse C');
+if(!p3.items.some(x=>x[0].includes('Premier indice')&&x[0].includes('Dernier indice')&&x[1]==='Réponse B')){failures++;console.error('indices progressifs non regroupés',p3)}
+if(p3.items.some(x=>['Sports','Casse-tête','Cinéma'].includes(x[1]))){failures++;console.error('rubrique importée comme réponse',p3)}
+const p4=T.parse('6- Quel endroit fréquenté par les taphophiles, peut-être de la Recoleta à Buenos Aires ou, à\nParis, du Père Lachaise R- Les cimetières\n7- Quelle méthode de saisie est utilisée\ndans le sous-titrage ? R- La vélotypie');
+if(!p4.items.some(x=>x[0].includes('Paris, du Père Lachaise')&&x[1]==='Les cimetières')||!p4.items.some(x=>x[0].includes('dans le sous-titrage')&&x[1]==='La vélotypie')){failures++;console.error('énoncé coupé entre paragraphes non reconstitué',p4)}
+
+
 console.log(failures?`${failures} échec(s)`:'tous les tests passent');if(failures)process.exit(1);
