@@ -882,7 +882,7 @@ main[data-view="home"] .home-stage{
   border-radius:1rem;
   overflow:hidden;
   background-color:#ff6b00;
-  background-image:url("assets/amoursan-quiz-world.webp");
+  background-image:url("Assets/amoursan-quiz-world.webp");
   background-size:cover;
   background-position:center 48%;
   box-shadow:7px 7px 0 #172A79, 0 14px 28px rgba(23,42,121,.13);
@@ -1000,7 +1000,7 @@ main{color:var(--text)}
 main[data-view="home"] .home-stage{
   aspect-ratio:1.78;
   min-height:0;
-  background-image:url("assets/amoursan-quiz-world.webp");
+  background-image:url("Assets/amoursan-quiz-world.webp");
   background-size:cover;
   background-position:center 52%;
   border:2px solid #172A79;
@@ -1123,4 +1123,23 @@ main[data-view="end"] .btn.ghost,main[data-view="import"] .btn.ghost,main[data-v
 }
 @media(prefers-reduced-motion:reduce){
   main[data-view="home"] .dock .btn.lg{transition:none}
+}
+
+/* Correction de contraste : la bonne réponse doit rester parfaitement lisible
+   sur la carte bleu nuit, quel que soit le thème typographique global. */
+main[data-view="game"] .back-face .ans,
+main[data-view="game"] .back-face .ans strong{
+  color:#FFF9F0!important;
+  -webkit-text-fill-color:#FFF9F0!important;
+  opacity:1!important;
+}
+main[data-view="game"] .back-face .ans-label{
+  color:#BFDDE8!important;
+  -webkit-text-fill-color:#BFDDE8!important;
+  opacity:1!important;
+}
+main[data-view="game"] .back-face .ans small{
+  color:#BFDDE8!important;
+  -webkit-text-fill-color:#BFDDE8!important;
+  opacity:1!important;
 }
