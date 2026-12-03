@@ -6,6 +6,7 @@ const APP_FILES = [
   './style.css',
   './questions.js',
   './app.js',
+  './supabase-config.js',
   './manifest.webmanifest',
   './assets-amoursan-logo.png',
   './assets/amoursan-quiz-world.webp',

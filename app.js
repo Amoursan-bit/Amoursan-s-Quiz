@@ -334,6 +334,8 @@ async function readPdfText(file){
 /* ===== Application : données, état, interface ===== */
 const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
+let supabaseClient=null, authSession=null, authMessage='';
+try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
 /* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
 const DBNAME='herbier';
 const COUNTS=BASE.reduce((o,x)=>(o[x[0]]=(o[x[0]]||0)+1,o),{});
@@ -346,9 +348,6 @@ function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store
 function imports(){return IM}function saveSt(){return put('settings',{key:'stats',value:ST})}
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
 let gameHistoryActive=false,ignoreGamePop=false;
-/* Tous les temporisateurs liés à une partie sont centralisés pour éviter qu'un ancien tour agisse sur le suivant. */
-function clearGameTimers(){if(!G)return;for(const id of G.timers||[])clearTimeout(id);G.timers=[];G.tid=null;G.hid=null}
-function gameTimer(fn,delay){const id=setTimeout(()=>{if(G?.timers)G.timers=G.timers.filter(x=>x!==id);fn()},delay);if(G){G.timers=G.timers||[];G.timers.push(id)}return id}
 /* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
 async function commitPoints(){
  if(!G||G.saved)return;G.saved=true;
@@ -357,13 +356,13 @@ async function commitPoints(){
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
  if(!confirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.'))return;
- gameHistoryActive=false;clearGameTimers();await commitPoints();
+ gameHistoryActive=false;await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- if(confirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.')){gameHistoryActive=false;clearGameTimers();commitPoints().then(()=>go(home))}
+ if(confirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.')){gameHistoryActive=false;commitPoints().then(()=>go(home))}
  else{history.pushState({amoursanQuizGame:true},'',location.href)}
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
@@ -454,7 +453,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="account">${authSession?`Compte : ${esc(authSession.user.email||'Connecté')}`:'Connexion / compte'}</button><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
@@ -463,13 +462,34 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
+  else if(b.id==='account')go(authView);else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
+}
+
+/* ----- Compte Supabase : première étape, authentification uniquement ----- */
+function authView(){
+ app.dataset.view='account';
+ const email=authSession?.user?.email||'';
+ app.innerHTML=`${backBtn()}<h1 class="page-title">${authSession?'Mon compte':'Connexion'}</h1>
+ <section class="item">
+  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ton compte est prêt. La synchronisation de la progression sera ajoutée dans une prochaine étape.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
+  <div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com"></div>
+  <div class="field-block"><label class="lbl" for="auth-password">Mot de passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum"></div>
+  <div class="actions"><button class="btn" id="signin">Se connecter</button><button class="btn ghost" id="signup">Créer un compte</button></div>`}
+  <p class="muted" id="auth-msg" role="status" aria-live="polite">${esc(authMessage)}</p>
+ </section>`;
+ $('#back').onclick=()=>go(home);
+ const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
+ if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
+ if(authSession){$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMessage='Tu es déconnecté.';go(home)};return}
+ const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
+ $('#signin').onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;authMessage='Connexion réussie !';go(home)};
+ $('#signup').onclick=async()=>{const c=credentials();if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;authMessage='Compte créé et connecté !';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')};
 }
 
 /* ----- Partie ----- */
-function start(pool){clearGameTimers();pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false,timers:[]};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
- clearGameTimers();const[q,,src]=G.qs[G.i];G.done=false;let k=0;
+ const[q,,src]=G.qs[G.i];G.done=false;let k=0;
  app.dataset.view='game';
  document.documentElement.style.setProperty('--chrono',S.chrono+'s');
  const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
@@ -488,12 +508,12 @@ function ask(){
  const inp=$('#a');G.t0=Date.now();
  // Sur mobile, attendre la fin de l’insertion du champ avant de demander le clavier.
  requestAnimationFrame(()=>setTimeout(()=>{if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}},90));
- if(S.chrono){G.tid=gameTimer(()=>{if(G&&!G.done&&app.contains(inp)){if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)}},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)gameTimer(()=>{if(G&&!G.done&&app.contains(inp)&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=gameTimer(()=>{if(G&&!G.done&&app.contains(inp))$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
+ if(S.chrono){G.tid=setTimeout(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)setTimeout(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=setTimeout(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='gameBack'){leaveGame();return}if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
 }
 async function verdict(val,skip,late){
- if(!G||G.done)return;G.done=true;clearGameTimers();
+ if(G.done)return;G.done=true;clearTimeout(G.tid);clearTimeout(G.hid);
  const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,left=S.chrono?Math.max(0,S.chrono-elapsed/1000):0;
  const block=new Set(G.qs.filter((_,i)=>i!==G.i).flatMap(x=>canonicals(x[1])));
  const good=!skip&&!late&&check(val,a,{block});let gain=0;
@@ -512,16 +532,16 @@ async function verdict(val,skip,late){
  bk.innerHTML=`<div class="verdict ${kind}"><span class="v-ico">${icon}</span><span class="v-word">${word}</span>${good?`<span class="gain">+${gain} pts</span>`:''}</div>
  <div><p class="ans-label">Réponse</p><p class="ans">${esc(pretty(a))}${otherForms(a)?`<small>${esc(otherForms(a))}</small>`:''}${!good&&val.trim()?`<small>Ta réponse : ${esc(val.trim())}</small>`:''}</p></div>`;
  $('#fp').classList.add('is-flipped');
- if(good){const answeredGame=G;gameTimer(()=>{if(G===answeredGame&&app.dataset.view==='game')burst($('.tilt'))},350)}
+ if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){if(!G||!G.done)return;clearGameTimers();G.i++;G.i<G.qs.length?ask():end()}
+function next(){G.i++;G.i<G.qs.length?ask():end()}
 async function end(){
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
- const misses=G.miss,stamp=Date.now();await put('sessions',{id:Math.max(stamp,...SESS.map(x=>Number(x.id)||0))+1,date:stamp,score:G.ok,total:n,points:G.pts,streak:G.best,misses});
+ const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
@@ -589,7 +609,7 @@ function importView(){
  app.dataset.view='import';
  app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .pdf, .docx, .txt, .md, .csv, .json, .rtf ou .html. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md,.pdf,.csv,.json,.rtf,.html,.htm,application/pdf,text/plain,text/csv,text/html,application/rtf" aria-label="Choisir un fichier"></div><div id="res"></div>`;
  $('#back').onclick=()=>go(home);
- $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');if(f.size>30*1024*1024){r.innerHTML='<p class="err">Fichier trop volumineux (maximum 30 Mo).</p>';e.target.value='';return}r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else if(/\.(?:html?)$/i.test(f.name)){const d=new DOMParser().parseFromString(await f.text(),'text/html');txt=docxToText(d.body.innerHTML)}else if(/\.csv$/i.test(f.name)){txt=csvToParserText(await f.text())}else if(/\.rtf$/i.test(f.name)){txt=rtfToText(await f.text())}else if(/\.json$/i.test(f.name)){txt=jsonToParserText(await f.text())}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else if(/\.(?:html?)$/i.test(f.name)){const d=new DOMParser().parseFromString(await f.text(),'text/html');txt=docxToText(d.body.innerHTML)}else if(/\.csv$/i.test(f.name)){txt=csvToParserText(await f.text())}else if(/\.rtf$/i.test(f.name)){txt=rtfToText(await f.text())}else if(/\.json$/i.test(f.name)){txt=jsonToParserText(await f.text())}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
 function importReviewReason(q){
  // A text-only question that explicitly depends on an external visual/source is not
@@ -604,12 +624,12 @@ function preview(name,items,bad){
  <h3>Fiches ajoutables</h3><div class="preview">${healthy.map((x,i)=>`<label><input type="checkbox" data-i="${i}" checked><span>${esc(x.q)}<b>${esc(x.a)}</b></span></label>`).join('')||'<p class="empty">Aucune fiche saine.</p>'}</div>
  <h3>Fiches à vérifier</h3><div class="preview">${review.map((x,i)=>`<label><input type="checkbox" data-review="${i}"><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></label>`).join('')||'<p class="empty">Aucune.</p>'}</div>
  <h3>Fiches refusées</h3><div class="preview bad">${grave.map(x=>`<p><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></p>`).join('')||'<p class="empty">Aucune.</p>'}</div>
- <p class="sm muted" style="margin-top:.75rem">Les doublons stricts (même question et même réponse) dans la sélection seront ajoutés une seule fois. Les fiches à vérifier ne sont pas sélectionnées automatiquement. Contrôle le texte et les éventuelles pièces visuelles avant de les ajouter.</p>
+ <p class="sm muted" style="margin-top:.75rem">Les fiches à vérifier ne sont pas sélectionnées automatiquement. Contrôle le texte et les éventuelles pièces visuelles avant de les ajouter.</p>
  <div class="field-block"><label class="lbl" for="nm">Nom de la liste</label><input id="nm" value="${esc(name)}"></div>
  <div class="row"><button class="btn" id="add" ${healthy.length?'':'disabled'}>Ajouter</button></div><p class="err" id="e"></p>`;
  const update=()=>{$('#add').disabled=!r.querySelector('[data-i]:checked, [data-review]:checked')};
  r.querySelectorAll('[data-i], [data-review]').forEach(x=>x.onchange=update);
- $('#add').onclick=async()=>{const candidates=[...r.querySelectorAll('[data-i]:checked')].map(x=>healthy[+x.dataset.i]).concat([...r.querySelectorAll('[data-review]:checked')].map(x=>review[+x.dataset.review]));const seen=new Set(),selected=[];for(const x of candidates){const key=normalizeForCompare(x.q).join(' ')+'\u0000'+normalizeForCompare(x.a).join(' ');if(!seen.has(key)){seen.add(key);selected.push([x.q,x.a])}}if(!selected.length)return;const id='x'+Date.now();await put('imports',{id,name:$('#nm').value.trim()||name,items:selected,created:Date.now()});IM=await all('imports');S.ext.add(id);await settingsSave();go(home)}
+ $('#add').onclick=async()=>{const selected=[...r.querySelectorAll('[data-i]:checked')].map(x=>healthy[+x.dataset.i]).concat([...r.querySelectorAll('[data-review]:checked')].map(x=>review[+x.dataset.review])).map(x=>[x.q,x.a]);if(!selected.length)return;const id='x'+Date.now();await put('imports',{id,name:$('#nm').value.trim()||name,items:selected,created:Date.now()});IM=await all('imports');S.ext.add(id);await settingsSave();go(home)}
 }
 
 /* ----- Listes, historique, révision ----- */
@@ -619,7 +639,7 @@ function manageLists(){
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
   if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
   if(b.dataset.delete&&confirm('Supprimer cette liste ?')){await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
-  if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+  if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
 }
@@ -630,12 +650,12 @@ function validateBackup(f){
  if(!isObj(f)||f.app!=='amoursan-quiz'||f.version!==1||!isObj(f.data))throw new Error('Ce fichier n’est pas une sauvegarde d’Amoursan’s Quiz.');
  const d=f.data;for(const k of BK_STORES)if(!Array.isArray(d[k]))throw new Error('Sauvegarde incomplète : « '+k+' » manquant.');
  for(const x of d.imports)if(!isObj(x)||!isStr(x.id)||!isStr(x.name)||!Array.isArray(x.items)||!x.items.every(i=>Array.isArray(i)&&isStr(i[0])&&isStr(i[1])))throw new Error('Sauvegarde invalide : une liste importée est corrompue.');
- for(const x of d.review)if(!isObj(x)||!isStr(x.key)||!isStr(x.q)||!isStr(x.a)||!isNum(x.due)||(x.box!==undefined&&(!Number.isInteger(x.box)||x.box<0||x.box>5))||(x.lapses!==undefined&&(!Number.isInteger(x.lapses)||x.lapses<0)))throw new Error('Sauvegarde invalide : une fiche de révision est corrompue.');
- for(const x of d.sessions)if(!isObj(x)||!isNum(x.id)||!isNum(x.date)||!isNum(x.score)||x.score<0||!isNum(x.points)||x.points<0||!isNum(x.streak)||x.streak<0||(x.total!==undefined&&(!Number.isInteger(x.total)||x.total<x.score))||!Array.isArray(x.misses)||!x.misses.every(m=>isObj(m)&&isStr(m.q)&&isStr(m.a)&&isStr(m.reason)))throw new Error('Sauvegarde invalide : une session est corrompue.');
+ for(const x of d.review)if(!isObj(x)||!isStr(x.key)||!isStr(x.q)||!isStr(x.a)||!isNum(x.due))throw new Error('Sauvegarde invalide : une fiche de révision est corrompue.');
+ for(const x of d.sessions)if(!isObj(x)||!isNum(x.id)||!isNum(x.date)||!isNum(x.score)||!isNum(x.points)||!isNum(x.streak)||!Array.isArray(x.misses))throw new Error('Sauvegarde invalide : une session est corrompue.');
  const st=d.settings.find(x=>x&&x.key==='stats'),pr=d.settings.find(x=>x&&x.key==='prefs');
  if(d.settings.some(x=>!isObj(x)||!['stats','prefs'].includes(x.key)))throw new Error('Sauvegarde invalide : réglages inconnus.');
  if(st&&(!isObj(st.value)||(st.value.xp!==undefined&&(!isNum(st.value.xp)||st.value.xp<0))||(st.value.best!==undefined&&!isNum(st.value.best))))throw new Error('Sauvegarde invalide : points corrompus.');
- if(pr&&(!isObj(pr.value)||(pr.value.tomes!==undefined&&(!Array.isArray(pr.value.tomes)||!pr.value.tomes.every(x=>Number.isInteger(x)&&x>=1&&x<=9)))||(pr.value.ext!==undefined&&(!Array.isArray(pr.value.ext)||!pr.value.ext.every(isStr)))||(pr.value.n!==undefined&&(!Number.isInteger(pr.value.n)||pr.value.n<1||pr.value.n>100))||(pr.value.chrono!==undefined&&![0,15,30,45,60].includes(pr.value.chrono))))throw new Error('Sauvegarde invalide : préférences corrompues.');
+ if(pr&&!isObj(pr.value))throw new Error('Sauvegarde invalide : préférences corrompues.');
  return d;
 }
 async function exportBackup(){
@@ -670,30 +690,13 @@ function backupView(){
 }
 function historyView(){
  app.dataset.view='history';
- const totals=SESS.reduce((a,x)=>{const total=Number.isFinite(x.total)?x.total:x.score+(x.misses||[]).length;a.sessions++;a.good+=x.score||0;a.questions+=total;return a},{sessions:0,good:0,questions:0});const rate=totals.questions?Math.round(totals.good/totals.questions*100):0;
- app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1><section class="item"><div class="line"><div><b>${fmt(totals.sessions)}</b><span>parties</span></div><div><b>${fmt(totals.questions)}</b><span>questions jouées</span></div><div><b>${rate}%</b><span>réussite globale</span></div></div></section>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
  $('#back').onclick=()=>go(home)
 }
-function reviewStart(){const now=Date.now(),due=REVIEW.filter(x=>Number.isFinite(x.due)&&x.due<=now).sort((a,b)=>a.due-b.due||(b.lapses||0)-(a.lapses||0)).slice(0,20);if(!due.length){alert('Aucune fiche à réviser.');return home()}start(due.map(x=>[x.q,x.a,x.src]))}
+function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){alert('Aucune fiche à réviser.');return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
-async function migrateLegacyData(){
- // Une ancienne sauvegarde n'est supprimée qu'après validation et écriture réussie.
- const legacyImports=localStorage.getItem('herbier-imports');
- if(legacyImports!==null){
-  try{const old=JSON.parse(legacyImports);if(!Array.isArray(old)||!old.every(x=>isObj(x)&&isStr(x.id)&&isStr(x.name)&&Array.isArray(x.items)&&x.items.every(i=>Array.isArray(i)&&isStr(i[0])&&isStr(i[1]))))throw new Error('Anciennes listes invalides');
-   await new Promise((resolve,reject)=>{const tx=DB.transaction('imports','readwrite');for(const x of old)tx.objectStore('imports').put(x);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Migration annulée'))});localStorage.removeItem('herbier-imports');
-  }catch(e){console.warn('Migration des anciennes listes conservée pour nouvel essai :',e)}
- }
- const legacyStats=localStorage.getItem('herbier-stats');
- if(legacyStats!==null){
-  try{const old=JSON.parse(legacyStats);if(!isObj(old)||(old.xp!==undefined&&(!isNum(old.xp)||old.xp<0))||(old.best!==undefined&&!isNum(old.best)))throw new Error('Anciennes statistiques invalides');
-   const current=await new Promise((resolve,reject)=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>resolve(r.result?.value);r.onerror=()=>reject(r.error)});
-   if(!current||!Object.keys(current).length){ST=old;await saveSt()}localStorage.removeItem('herbier-stats');
-  }catch(e){console.warn('Migration des anciennes statistiques conservée pour nouvel essai :',e)}
- }
-}
-async function init(){try{DB=await dbOpen();await migrateLegacyData();IM=await all('imports');const stats=await new Promise((ok,no)=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>no(r.error)});ST=stats;const prefs=await new Promise((ok,no)=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>no(r.error)});if(prefs){S.tomes=new Set(Array.isArray(prefs.tomes)?prefs.tomes.filter(x=>Number.isInteger(x)&&x>=1&&x<=9):S.tomes);S.ext=new Set((Array.isArray(prefs.ext)?prefs.ext:[]).filter(id=>IM.some(x=>x.id===id)));S.n=Number.isInteger(prefs.n)&&prefs.n>0?Math.min(100,prefs.n):20;S.chrono=[0,15,30,45,60].includes(prefs.chrono)?prefs.chrono:30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);home()}catch(e){console.error('Initialisation impossible :',e);app.innerHTML='<p class="err">IndexedDB est indisponible ou les données locales sont illisibles. Tes données existantes n’ont pas été volontairement supprimées.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
