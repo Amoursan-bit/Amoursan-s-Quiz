@@ -7,8 +7,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F3F0E7",
-  "theme_color": "#F3F0E7",
+  "background_color": "#07152B",
+  "theme_color": "#07152B",
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -20,7 +20,13 @@
       "src": "icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
