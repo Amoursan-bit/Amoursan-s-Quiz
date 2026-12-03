@@ -147,6 +147,28 @@ function split(body){
  const i=pl.lastIndexOf('?');if(i>0&&i<pl.length-1){const t=pl.slice(i+1).trim();if(t&&t.length<=200)return[pl.slice(0,i+1).trim(),t.replace(/^(?:R(?:éponse|ep(?:onse)?)?\.?\s*[-:/.–—]\s*)/i,'').trim()]}
  return null;
 }
+function pdfTextToParserText(text){
+ const lines=String(text??'').replace(/\u00a0/g,' ').split(/\r?\n+/).map(x=>x.trim()).filter(Boolean);
+ const out=[],pending=[];let started=false,answers=0;
+ const marker=/^R(?:éponse|ep(?:onse)?)?\s*[-:/–—]\s*(.*)$/i;
+ const inlineMarker=/^(.*?)\s+R(?:éponse|ep(?:onse)?)?\s*[-:/–—]\s*(.+)$/i;
+ const flushAnswer=(answer)=>{
+  let q=pending.join(' ').replace(/\s+/g,' ').trim();pending.length=0;
+  q=q.replace(/^[A-Z]\.\s*/,'');
+  if(q&&answer.trim()){out.push(q,'R- '+answer.trim());answers++}
+ };
+ for(const line of lines){
+  if(/^Série\s+\d+$/i.test(line)||/^GÉNIE EN HERBE$/i.test(line)||/^.+séries? de questions$/i.test(line))continue;
+  if(!started)started=true;
+  const answer=line.match(marker);
+  if(answer){flushAnswer(answer[1]);continue}
+  const inline=line.match(inlineMarker);
+  if(inline){pending.push(inline[1]);flushAnswer(inline[2]);continue}
+  pending.push(line);
+ }
+ // If no explicit answer marker was found, let the regular parser try its usual formats.
+ return answers?out.join('\n'):String(text??'');
+}
 function parse(text){
  const items=[],bad=[],pre=/^\s*(?:[-•]|\d+\s*[-.)])\s*/;
  const lines=String(text??'').replace(/\u00a0/g,' ').split(/\r?\n+/).map(x=>x.trim()).filter(Boolean);
@@ -205,6 +227,39 @@ function parse(text){
  return{items,bad};
 }
 /*END*/
+
+// Lecture PDF à la demande : le reste de l'application ne charge pas PDF.js.
+// La bibliothèque et son worker sont épinglés à la même version.
+async function readPdfText(file){
+ const version='4.10.38',base=`https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/`;
+ let pdfjs;
+ try{pdfjs=await import(base+'pdf.mjs')}catch(_){throw new Error('Impossible de charger le lecteur PDF. Vérifie ta connexion Internet puis réessaie.')}
+ pdfjs.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+ const data=new Uint8Array(await file.arrayBuffer());
+ const doc=await pdfjs.getDocument({data}).promise;
+ const pages=[];
+ for(let n=1;n<=doc.numPages;n++){
+  const page=await doc.getPage(n),content=await page.getTextContent(),rows=[];
+  for(const item of content.items){
+   if(!item.str||!item.str.trim()||!item.transform)continue;
+   const x=item.transform[4],y=item.transform[5],size=Math.hypot(item.transform[2],item.transform[3])||10;
+   let row=rows.find(r=>Math.abs(r.y-y)<=Math.max(2,size*.22));
+   if(!row){row={y,parts:[]};rows.push(row)}
+   row.parts.push({x,text:item.str,width:item.width||0});
+  }
+  rows.sort((a,b)=>b.y-a.y);
+  pages.push(rows.map(row=>{
+   row.parts.sort((a,b)=>a.x-b.x);let line='',right=null;
+   for(const part of row.parts){
+    const gap=right===null?0:part.x-right;
+    if(line&&gap>1.5&&!/\s$/.test(line)&&!/^\s/.test(part.text))line+=' ';
+    line+=part.text;right=part.x+part.width;
+   }
+   return line.trim();
+  }).filter(Boolean).join('\n'));
+ }
+ return pdfTextToParserText(pages.join('\n'));
+}
 
 /* ===== Application : données, état, interface ===== */
 const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -419,9 +474,9 @@ function docxToText(html){
 const backBtn=()=>`<button class="back" id="back">${ICON.back}Retour</button>`;
 function importView(){
  app.dataset.view='import';
- app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx ou .txt. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md" aria-label="Choisir un fichier"></div><div id="res"></div>`;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Importer</h1><p class="muted">Fichier .docx, .txt ou .pdf. Vérifie l’aperçu avant d’ajouter.</p><div class="drop"><input type="file" id="f" accept=".docx,.txt,.md,.pdf,application/pdf" aria-label="Choisir un fichier"></div><div id="res"></div>`;
  $('#back').onclick=()=>go(home);
- $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
+ $('#f').onchange=async e=>{const f=e.target.files[0];if(!f)return;const r=$('#res');r.textContent='Lecture…';try{let txt;if(/\.docx$/i.test(f.name)){if(!window.mammoth){await new Promise((resolve,reject)=>{const sc=document.createElement('script');sc.src='vendor/mammoth.browser.min.js';sc.onload=resolve;sc.onerror=reject;document.head.append(sc)})}txt=docxToText((await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value)}else if(/\.pdf$/i.test(f.name)){txt=await readPdfText(f)}else txt=await f.text();const parsed=parse(txt);preview(f.name.replace(/\.\w+$/,''),parsed.items,parsed.bad)}catch(x){r.innerHTML=`<p class="err">Lecture impossible : ${esc(x.message)}</p>`}}
 }
 function preview(name,items,bad){
  const r=$('#res'),healthy=[],grave=[];
