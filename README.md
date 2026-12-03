@@ -89,7 +89,10 @@ Les données de révision, d’historique, de progression et de préférences so
 - L’historique conserve les 30 dernières sessions : date, score, points, meilleure série et réponses ratées avec leur raison (`faux`, `passe` ou `temps`).
 - À la fin d’une partie, « Rejouer les ratées » relance uniquement les fiches manquées.
 - Le chrono se règle sur 0, 15, 30, 45 ou 60 secondes. 0 signifie sans chrono ; le défaut est 30 secondes. Les alertes sont annoncées à 10 secondes, 5 secondes et à l’expiration.
-- Le niveau affiché est `floor(xp / 200)` sans plafond. La jauge de l’accueil montre la progression vers le niveau suivant.
+- Niveaux progressifs, sans plafond : passer du niveau L au suivant coûte 200 + 100×L points (200, puis 300, puis 400…). La jauge de l’accueil montre la progression vers le niveau suivant.
+- Les points sont ajoutés au total à la fin d’une partie, mais aussi si on la quitte en cours : les points déjà gagnés sont gardés.
+
+- **Sauvegarde** (bouton « Sauvegarde » de l’accueil) : exporte dans un fichier JSON les points, révisions, historique, listes importées et réglages. L’import valide entièrement le fichier avant d’agir, demande confirmation, puis remplace la progression actuelle en une seule transaction (en cas d’échec, rien n’est modifié).
 
 Les préférences (tomes, listes cochées, nombre de questions et durée du chrono) sont enregistrées. Les identifiants de listes importées qui n’existent plus sont ignorés.
 

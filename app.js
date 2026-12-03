@@ -346,16 +346,21 @@ function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store
 function imports(){return IM}function saveSt(){return put('settings',{key:'stats',value:ST})}
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
 let gameHistoryActive=false,ignoreGamePop=false;
-function leaveGame(){
+/* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
+async function commitPoints(){
+ if(!G||G.saved)return;G.saved=true;
+ if(G.pts>0||G.best>0){ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt()}
+}
+async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
- if(!confirm('Quitter cette partie ? Ta progression en cours ne sera pas enregistrée.'))return;
- gameHistoryActive=false;
+ if(!confirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.'))return;
+ gameHistoryActive=false;await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- if(confirm('Quitter cette partie ? Ta progression en cours ne sera pas enregistrée.')){gameHistoryActive=false;go(home)}
+ if(confirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.')){gameHistoryActive=false;commitPoints().then(()=>go(home))}
  else{history.pushState({amoursanQuizGame:true},'',location.href)}
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
@@ -371,7 +376,9 @@ const ICON={
  flame:'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0c1 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 1 1 2 1.5 1.5C5 4 5 2 6 0z" fill="currentColor"/></svg>'
 };
 const mark=()=>`<img class="mark" src="assets-amoursan-logo.png" alt="Logo Amoursan : A-ruban métallique turquoise, bleu et orange" width="360" height="300" decoding="async">`;
-const lvl=()=>Math.floor((ST.xp||0)/200);
+/* Niveaux progressifs : passer du niveau L au suivant coûte 200 + 100×L points (200, 300, 400…). */
+function levelInfo(xp){let L=0,left=Math.max(0,Math.floor(xp||0)),need=200;while(left>=need){left-=need;L++;need=200+100*L}return{L,into:left,need}}
+const lvl=()=>levelInfo(ST.xp).L;
 const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20" pathLength="100"/><circle class="val" cx="24" cy="24" r="20" pathLength="100"/></svg>`;
 
 /* Confettis : rubans courts aux couleurs de la marque, projetés en 3D depuis la carte. */
@@ -419,7 +426,7 @@ function homeScene(){
 
 /* ----- Accueil ----- */
 function home(){
- const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,L=lvl(),into=xp%200;
+ const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,{L,into,need}=levelInfo(xp);
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
@@ -430,7 +437,7 @@ function home(){
   <dl class="stats">
    <div><dt>Points</dt><dd>${fmt(xp)}</dd></div>
    <div><dt>Record de série</dt><dd>${ST.best||0}</dd></div>
-   <div><dt>Niveau</dt><dd><span class="gauge" style="--v:${into/2}" role="img" aria-label="Niveau ${L}, ${into} points sur 200 vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span></dd></div>
+   <div><dt>Niveau</dt><dd><span class="gauge" style="--v:${into/need*100}" role="img" aria-label="Niveau ${L}, ${into} points sur ${need} vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span></dd></div>
   </dl>
  </section>
  <section class="setup">
@@ -444,7 +451,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
@@ -453,7 +460,7 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='review')go(()=>reviewStart())}
+  else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
 }
 
 /* ----- Partie ----- */
@@ -510,13 +517,13 @@ async function end(){
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
- ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt();
+ const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
  const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
  <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
-  <div><p class="rank">${r}</p><p class="summary"><b>${G.pts}</b> points<br>meilleure série <b>${G.best}</b></p></div></div>
+  <div><p class="rank">${r}</p><p class="summary"><b>${G.pts}</b> points<br>meilleure série <b>${G.best}</b>${after>before?`<br>Niveau <b>${after}</b> atteint`:''}</p></div></div>
  ${misses.length?`<h2>À revoir</h2><ol class="miss">${misses.map(m=>`<li><span class="mq">${esc(m.q)}</span><b>${esc(pretty(m.a))}</b>${otherForms(m.a)?`<small>${esc(otherForms(m.a))}</small>`:''}<span class="why">${esc(m.reason)}</span></li>`).join('')}</ol><div class="row"><button class="btn" id="retry">Rejouer les ratées</button></div>`:'<p class="summary">Sans faute.</p>'}
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
@@ -612,6 +619,51 @@ function manageLists(){
   if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
+}
+/* Sauvegarde : export / import de toute la progression (points, révisions, historique, listes importées, réglages). */
+const BK_STORES=['imports','review','sessions','settings'];
+const isNum=v=>typeof v==='number'&&Number.isFinite(v),isStr=v=>typeof v==='string',isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+function validateBackup(f){
+ if(!isObj(f)||f.app!=='amoursan-quiz'||f.version!==1||!isObj(f.data))throw new Error('Ce fichier n’est pas une sauvegarde d’Amoursan’s Quiz.');
+ const d=f.data;for(const k of BK_STORES)if(!Array.isArray(d[k]))throw new Error('Sauvegarde incomplète : « '+k+' » manquant.');
+ for(const x of d.imports)if(!isObj(x)||!isStr(x.id)||!isStr(x.name)||!Array.isArray(x.items)||!x.items.every(i=>Array.isArray(i)&&isStr(i[0])&&isStr(i[1])))throw new Error('Sauvegarde invalide : une liste importée est corrompue.');
+ for(const x of d.review)if(!isObj(x)||!isStr(x.key)||!isStr(x.q)||!isStr(x.a)||!isNum(x.due))throw new Error('Sauvegarde invalide : une fiche de révision est corrompue.');
+ for(const x of d.sessions)if(!isObj(x)||!isNum(x.id)||!isNum(x.date)||!isNum(x.score)||!isNum(x.points)||!isNum(x.streak)||!Array.isArray(x.misses))throw new Error('Sauvegarde invalide : une session est corrompue.');
+ const st=d.settings.find(x=>x&&x.key==='stats'),pr=d.settings.find(x=>x&&x.key==='prefs');
+ if(d.settings.some(x=>!isObj(x)||!['stats','prefs'].includes(x.key)))throw new Error('Sauvegarde invalide : réglages inconnus.');
+ if(st&&(!isObj(st.value)||(st.value.xp!==undefined&&(!isNum(st.value.xp)||st.value.xp<0))||(st.value.best!==undefined&&!isNum(st.value.best))))throw new Error('Sauvegarde invalide : points corrompus.');
+ if(pr&&!isObj(pr.value))throw new Error('Sauvegarde invalide : préférences corrompues.');
+ return d;
+}
+async function exportBackup(){
+ const data={};for(const k of BK_STORES)data[k]=await all(k);
+ const blob=new Blob([JSON.stringify({app:'amoursan-quiz',version:1,date:new Date().toISOString(),data})],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=u;a.download='amoursan-quiz-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ return data;
+}
+/* Remplacement atomique : si une écriture échoue, la transaction est annulée et rien n'est modifié. */
+function restoreBackup(d){return new Promise((ok,no)=>{const tx=DB.transaction(BK_STORES,'readwrite');tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error||new Error('Écriture annulée'));for(const k of BK_STORES){const os=tx.objectStore(k);os.clear();for(const x of d[k])os.put(x)}})}
+function backupView(){
+ app.dataset.view='backup';
+ const nImp=IM.length,nRev=REVIEW.length,nSes=SESS.length;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Sauvegarde</h1>
+ <section class="item"><p class="muted">Tout est stocké dans ce navigateur. Si tu vides ses données, désinstalles l’appli ou changes de téléphone, ta progression disparaît. Exporte un fichier de temps en temps et garde-le (Drive, WhatsApp à toi-même…).</p>
+ <p class="muted">Actuellement : ${fmt(ST.xp||0)} points, ${fmt(nRev)} fiche${nRev>1?'s':''} en révision, ${fmt(nSes)} session${nSes>1?'s':''}, ${fmt(nImp)} liste${nImp>1?'s':''} importée${nImp>1?'s':''}.</p>
+ <div class="actions"><button class="btn" id="bkexp">Exporter ma progression</button><button class="btn ghost" id="bkimp">Importer une sauvegarde</button></div>
+ <input type="file" id="bkfile" accept="application/json,.json" hidden>
+ <p class="muted" id="bkmsg" role="status" aria-live="polite"></p></section>`;
+ const msg=t=>{$('#bkmsg').textContent=t};
+ $('#back').onclick=()=>go(home);
+ $('#bkexp').onclick=async()=>{try{await exportBackup();msg('Fichier exporté. Vérifie qu’il est bien dans tes téléchargements.')}catch(e){msg('Échec de l’export : '+(e.message||e))}};
+ $('#bkimp').onclick=()=>$('#bkfile').click();
+ $('#bkfile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  if(file.size>30*1024*1024)return msg('Fichier trop volumineux pour une sauvegarde.');
+  let d;try{d=validateBackup(JSON.parse(await file.text()))}catch(err){return msg(err instanceof SyntaxError?'Fichier illisible (JSON invalide).':err.message)}
+  const st=d.settings.find(x=>x.key==='stats');
+  if(!confirm(`Remplacer ta progression actuelle par celle du fichier (${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision, ${fmt(d.imports.length)} liste(s)) ? Ta progression actuelle sera perdue.`))return;
+  try{await restoreBackup(d);msg('Sauvegarde restaurée. Rechargement…');setTimeout(()=>location.reload(),600)}catch(err){msg('Échec de la restauration, rien n’a été modifié : '+(err.message||err))}
+ };
 }
 function historyView(){
  app.dataset.view='history';
