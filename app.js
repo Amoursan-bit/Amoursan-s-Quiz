@@ -345,7 +345,54 @@ function dbOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(DBNAME,1);
 function all(store){return new Promise((ok,no)=>{const r=DB.transaction(store).objectStore(store).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).put(v);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
-function imports(){return IM}function saveSt(){return put('settings',{key:'stats',value:ST})}
+function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession)await syncAccountData()}
+
+/* Synchronisation du compte : IndexedDB reste la copie locale et fonctionne hors ligne.
+   Le compte reçoit une fusion, jamais un remplacement aveugle des données locales. */
+let syncInFlight=null,lastSyncAt=null;
+async function syncAccountData(){
+ if(!supabaseClient||!authSession?.user?.id)return {ok:false,offline:true};
+ if(syncInFlight)return syncInFlight;
+ syncInFlight=(async()=>{
+  const userId=authSession.user.id;
+  const [localImports,localReview,localSessions,settingsRows]=await Promise.all([all('imports'),all('review'),all('sessions'),all('settings')]);
+  const localStats=settingsRows.find(x=>x.key==='stats')?.value||ST||{};
+  const localPrefs=settingsRows.find(x=>x.key==='prefs')?.value||{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono};
+  const [remoteSettings,remoteProgress,remoteSessions]=await Promise.all([
+   supabaseClient.from('user_settings').select('settings').eq('user_id',userId).maybeSingle(),
+   supabaseClient.from('user_progress').select('xp,level,best_streak').eq('user_id',userId).maybeSingle(),
+   supabaseClient.from('user_sessions').select('client_id,played_at,score,points,best_streak,misses').eq('user_id',userId).order('played_at',{ascending:false}).limit(500)
+  ]);
+  for(const r of [remoteSettings,remoteProgress,remoteSessions])if(r.error)throw r.error;
+  const cloud=remoteSettings.data?.settings||{};
+  const mergedImports=new Map();
+  for(const x of [...(cloud.imports||[]),...localImports])if(x?.id)mergedImports.set(x.id,x);
+  const mergedReview=new Map();
+  for(const x of [...(cloud.review||[]),...localReview])if(x?.key){const old=mergedReview.get(x.key);if(!old||Number(x.due||0)>=Number(old.due||0)||Number(x.lapses||0)>Number(old.lapses||0))mergedReview.set(x.key,x)}
+  const remoteStats=cloud.stats||{};
+  const mergedStats={xp:Math.max(Number(localStats.xp||0),Number(remoteStats.xp||0),Number(remoteProgress.data?.xp||0)),best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress.data?.best_streak||0))};
+  const mergedPrefs=cloud.prefs||localPrefs;
+  const snapshot={version:1,stats:mergedStats,prefs:mergedPrefs,imports:[...mergedImports.values()],review:[...mergedReview.values()]};
+  const {error:settingsError}=await supabaseClient.from('user_settings').upsert({user_id:userId,settings:snapshot,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  if(settingsError)throw settingsError;
+  const {error:progressError}=await supabaseClient.from('user_progress').upsert({user_id:userId,xp:mergedStats.xp,level:levelInfo(mergedStats.xp).L+1,best_streak:mergedStats.best,updated_at:new Date().toISOString()},{onConflict:'user_id'});
+  if(progressError)throw progressError;
+  const sessionMap=new Map();
+  for(const x of [...(remoteSessions.data||[]).map(x=>({id:x.client_id,date:new Date(x.played_at).getTime(),score:x.score,points:x.points,streak:x.best_streak,misses:x.misses||[]})),...localSessions])if(x?.id!=null)sessionMap.set(String(x.id),x);
+  const mergedSessions=[...sessionMap.values()].sort((a,b)=>Number(b.date)-Number(a.date));
+  if(mergedSessions.length){
+   const rows=mergedSessions.map(x=>({user_id:userId,client_id:String(x.id),played_at:new Date(Number(x.date)||Date.now()).toISOString(),score:Number(x.score||0),points:Number(x.points||0),best_streak:Number(x.streak||0),misses:x.misses||[],source:'practice'}));
+   const {error}=await supabaseClient.from('user_sessions').upsert(rows,{onConflict:'user_id,client_id'});if(error)throw error;
+  }
+  for(const x of snapshot.imports)await put('imports',x);
+  for(const x of snapshot.review)await put('review',x);
+  await put('settings',{key:'stats',value:mergedStats});await put('settings',{key:'prefs',value:mergedPrefs});
+  IM=await all('imports');REVIEW=await all('review');SESS=mergedSessions.slice(0,30);ST=mergedStats;
+  S.tomes=new Set(mergedPrefs.tomes||[]);S.ext=new Set((mergedPrefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=mergedPrefs.n||20;S.chrono=mergedPrefs.chrono??30;
+  lastSyncAt=Date.now();return {ok:true,count:mergedSessions.length};
+ })().catch(error=>{console.warn('Synchronisation Amoursan impossible :',error);return {ok:false,error}}).finally(()=>{syncInFlight=null});
+ return syncInFlight;
+}
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
 let gameHistoryActive=false,ignoreGamePop=false;
 /* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
@@ -387,7 +434,7 @@ const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle clas
 function burst(el){if(!el)return;const c=['#18B7C7','#F28B3C','#F6F1E9','#4F9CCB'];for(let i=0;i<14;i++){const node=document.createElement('i'),a=Math.random()*6.28,d=70+Math.random()*100;node.className='cf';node.style.cssText=`background:${c[i%4]};--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d-30}px;--z:${Math.random()*160}px;--r:${Math.random()*540}deg`;el.appendChild(node);setTimeout(()=>node.remove(),1000)}}
 
 function poolOf(){const out=BASE.filter(x=>S.tomes.has(x[0])).map(x=>[x[1],x[2],'Tome '+x[0]]);for(const x of IM)if(S.ext.has(x.id))out.push(...x.items.map(i=>[i[0],i[1],x.name]));const seen=new Map(),res=[];for(const x of out){const k=x[0];if(!seen.has(k)){seen.set(k,res.length);res.push(x)}else{const j=seen.get(k);if(!res[j][1].split(' / ').includes(x[1]))res[j][1]+=' / '+x[1]}}return res}
-function settingsSave(){return put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono}})}
+async function settingsSave(){await put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono}});if(authSession)await syncAccountData()}
 
 
 /* Scène d'accueil : le A flotte au-dessus d'une île dont la pousse monte dans son arche.
@@ -471,7 +518,7 @@ function authView(){
  const email=authSession?.user?.email||'';
  app.innerHTML=`${backBtn()}<h1 class="page-title">${authSession?'Mon compte':'Connexion'}</h1>
  <section class="item">
-  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ton compte est prêt. La synchronisation de la progression sera ajoutée dans une prochaine étape.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
+  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn ghost" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
   <div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com"></div>
   <div class="field-block"><label class="lbl" for="auth-password">Mot de passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum"></div>
   <div class="actions"><button class="btn" id="signin">Se connecter</button><button class="btn ghost" id="signup">Créer un compte</button></div>`}
@@ -480,10 +527,10 @@ function authView(){
  $('#back').onclick=()=>go(home);
  const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
- if(authSession){$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMessage='Tu es déconnecté.';go(home)};return}
+ if(authSession){$('#syncnow').onclick=async()=>{msg('Synchronisation…');const r=await syncAccountData();msg(r.ok?'Synchronisation terminée. Tes données sont à jour.':'Synchronisation impossible : '+(r.error?.message||'vérifie ta connexion Internet et réessaie.'));if(r.ok)home()};$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMessage='Tu es déconnecté.';go(home)};return}
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
- $('#signin').onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;authMessage='Connexion réussie !';go(home)};
- $('#signup').onclick=async()=>{const c=credentials();if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;authMessage='Compte créé et connecté !';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')};
+ $('#signin').onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)};
+ $('#signup').onclick=async()=>{const c=credentials();if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')};
 }
 
 /* ----- Partie ----- */
@@ -542,7 +589,7 @@ async function end(){
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
  const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
- SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
+ SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);if(authSession)await syncAccountData();
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
  <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
@@ -696,7 +743,7 @@ function historyView(){
 function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){alert('Aucune fiche à réviser.');return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */

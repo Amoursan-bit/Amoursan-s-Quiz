@@ -1,0 +1,15 @@
+AMOURSAN'S QUIZ - SYNCHRONISATION V1
+
+1) Dans Supabase, ouvre SQL Editor, crée une nouvelle requête, colle le contenu de 202612030002_sync_sessions.sql puis clique RUN.
+   Cette étape ajoute l'identifiant technique nécessaire pour éviter les doublons dans l'historique.
+
+2) Dans le dépôt GitHub, à la racine du projet, remplace app.js et sw.js par ceux de cette archive.
+   Ne remplace pas style.css. Ne touche pas à index.html ni à supabase-config.js.
+
+3) Valide le commit. Vercel déploiera automatiquement la mise à jour.
+
+4) Recharge l'application, connecte-toi au compte puis ouvre Compte > Synchroniser maintenant.
+   La première synchronisation fusionne les données locales avec celles du compte. Les listes importées,
+   les fiches de révision, les préférences, les points, le record et l'historique sont concernés.
+
+Le mode invité reste local et utilisable hors connexion. La synchronisation nécessite Internet.
