@@ -882,7 +882,7 @@ main[data-view="home"] .home-stage{
   border-radius:1rem;
   overflow:hidden;
   background-color:#ff6b00;
-  background-image:url("assets/amoursan-quiz-world.webp");
+  background-image:url("Assets/amoursan-quiz-world.webp");
   background-size:cover;
   background-position:center 48%;
   box-shadow:7px 7px 0 #172A79, 0 14px 28px rgba(23,42,121,.13);
@@ -970,4 +970,157 @@ main[data-view="home"] .dock .btn.lg{
   main[data-view="home"] .home-stage{aspect-ratio:1.65}
   main[data-view="home"] .tile{padding:.42rem}
   main[data-view="home"] .tile b{font-size:.76rem}
+}
+
+/* ---------- AMOURSAN / monde des dictionnaires : finition éditoriale ---------- */
+:root{
+  --bg:#F7F2E8;
+  --surface:#FFFCF5;
+  --raised:#E9E2D5;
+  --text:#172A79;
+  --muted:#69728C;
+  --line:rgba(23,42,121,.16);
+  --line-strong:rgba(23,42,121,.38);
+  --teal:#1B9EAA;
+  --teal-soft:rgba(27,158,170,.12);
+  --orange:#F27658;
+  --r-md:1rem;
+  --r-lg:1.35rem;
+  --r-xl:1.6rem;
+  --pill:999px;
+  --shadow:0 14px 34px rgba(23,42,121,.10);
+}
+html{color-scheme:light;background:var(--bg)}
+body{
+  background-color:var(--bg);
+  background-image:linear-gradient(rgba(23,42,121,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(23,42,121,.035) 1px,transparent 1px);
+  background-size:34px 34px;
+}
+main{color:var(--text)}
+main[data-view="home"] .home-stage{
+  aspect-ratio:1.78;
+  min-height:0;
+  background-image:url("Assets/amoursan-quiz-world.webp");
+  background-size:cover;
+  background-position:center 52%;
+  border:2px solid #172A79;
+  border-radius:1.15rem;
+  box-shadow:7px 7px 0 #172A79,0 16px 34px rgba(23,42,121,.12);
+}
+main[data-view="home"] .home-stage::before{
+  background:linear-gradient(180deg,rgba(10,22,55,.02),transparent 55%,rgba(10,22,55,.2));
+}
+main[data-view="home"] .home-stage::after{
+  content:"LE SAVOIR N'A PAS DE MODE D'EMPLOI";
+  right:.7rem;bottom:.7rem;left:auto;top:auto;
+  padding:.36rem .58rem;
+  border-radius:.35rem;
+  background:rgba(23,42,121,.92);color:#FFF9EE;
+  font-size:.52rem;letter-spacing:.13em;
+  transform:rotate(-2deg);box-shadow:3px 3px 0 #F27658;
+}
+main[data-view="home"] .kicker{color:#172A79}
+main[data-view="home"] .title{color:#172A79;text-shadow:none}
+main[data-view="home"] .title span:first-child{color:#172A79}
+main[data-view="home"] .title span:last-child{color:#F27658;-webkit-text-stroke:0}
+main[data-view="home"] .stats{border-color:rgba(23,42,121,.2)}
+main[data-view="home"] .stats>div+div{border-color:rgba(23,42,121,.2)}
+main[data-view="home"] .stats dd{color:#172A79}
+main[data-view="home"] .tile{
+  min-height:4rem;padding:.65rem .72rem;
+  border:1px solid rgba(23,42,121,.22);border-radius:.95rem;
+  color:#FFF9F0;
+  background:linear-gradient(145deg,#173B82 0%,#172A79 58%,#302B79 100%);
+  box-shadow:0 7px 14px rgba(23,42,121,.12),inset 0 1px 0 rgba(255,255,255,.18);
+}
+main[data-view="home"] .tile small{color:rgba(255,249,240,.78)}
+main[data-view="home"] .tile[aria-pressed="true"]{
+  background:linear-gradient(135deg,#147E91,#172A79 78%);
+  border-color:#F27658;box-shadow:0 0 0 2px rgba(242,118,88,.2),0 7px 14px rgba(23,42,121,.12);
+}
+main[data-view="home"] .tile[aria-pressed="true"]::after{border-color:#F6A07D}
+main[data-view="home"] .dock{
+  background:linear-gradient(180deg,rgba(247,242,232,.72),rgba(247,242,232,.98) 24%);
+  border-top:1px solid rgba(23,42,121,.12);
+  backdrop-filter:blur(16px);
+}
+main[data-view="home"] .dock .btn.lg{
+  min-height:3.35rem;border:0;border-radius:999px;
+  background:#172A79;color:#FFF9F0;
+  box-shadow:0 6px 0 #F27658,0 13px 25px rgba(23,42,121,.18);
+  font-size:1rem;letter-spacing:.01em;
+}
+main[data-view="home"] .dock .btn.lg:active{transform:translateY(3px);box-shadow:0 3px 0 #F27658}
+main[data-view="home"] .setup h2{color:#172A79}
+
+/* La carte de question reprend le papier crème, le cadre bleu et l'ombre décalée. */
+main[data-view="game"] .hud{border-color:rgba(23,42,121,.22)}
+main[data-view="game"] .game-back{
+  border:1px solid rgba(23,42,121,.35);border-radius:.65rem;
+  background:rgba(255,252,245,.82);color:#172A79;
+}
+main[data-view="game"] .game-back svg{color:#F27658}
+main[data-view="game"] .pts,main[data-view="game"] .pts b{color:#172A79}
+main[data-view="game"] .prog i{background:rgba(23,42,121,.12);border-radius:99px}
+main[data-view="game"] .prog i.cur{background:#F27658}
+main[data-view="game"] .prog i.ok{background:#1B9EAA}
+main[data-view="game"] .tm{background:rgba(23,42,121,.12);border-radius:99px}
+main[data-view="game"] .deck{margin-top:.9rem}
+main[data-view="game"] .face:not(.back-face){
+  border:2px solid #172A79;border-radius:1.15rem;
+  background:#FFFCF5;color:#172A79;
+  box-shadow:8px 8px 0 #172A79,0 18px 36px rgba(23,42,121,.1);
+}
+main[data-view="game"] .tag{color:#69728C;border-color:rgba(23,42,121,.2)}
+main[data-view="game"] .q{color:#172A79}
+main[data-view="game"] .answer-label{color:#69728C}
+main[data-view="game"] #a{
+  min-height:3.35rem;border:2px solid #25B7C1!important;
+  border-radius:1rem!important;background:#102746!important;
+  color:#FFF9F0!important;-webkit-text-fill-color:#FFF9F0!important;
+  caret-color:#F27658!important;
+  box-shadow:0 0 0 4px rgba(37,183,193,.12),0 9px 20px rgba(23,42,121,.12)!important;
+}
+main[data-view="game"] #a::placeholder{color:rgba(255,249,240,.6)!important;-webkit-text-fill-color:rgba(255,249,240,.6)!important}
+main[data-view="game"] #a:focus{outline:3px solid rgba(242,118,88,.55)!important;outline-offset:3px!important}
+main[data-view="game"] .back-face{border-radius:1.15rem;background:#172A79;color:#FFF9F0;box-shadow:8px 8px 0 #F27658}
+main[data-view="game"] .v-ico{border-radius:.8rem;background:#1B9EAA;color:white}
+main[data-view="game"] .gain{border-radius:999px;background:#F27658;color:#172A79}
+
+/* Import, listes, historique et résultats : même matière et mêmes reliefs. */
+main[data-view="end"],main[data-view="import"],main[data-view="manage"],main[data-view="history"]{color:#172A79}
+.page-title{color:#172A79}
+.back{color:#172A79}
+.drop,.item,.session,.preview{
+  border:1px solid rgba(23,42,121,.2);border-radius:1rem;
+  background:#FFFCF5;color:#172A79;
+  box-shadow:0 7px 18px rgba(23,42,121,.07);
+}
+.preview{overflow:auto}
+.preview label,.preview p{border-color:rgba(23,42,121,.12);color:#172A79}
+.preview b,.preview strong,.item b,.session b{color:#172A79}
+.preview small,.session .when,.session .line span{color:#69728C}
+.item input,.field-block input,main[data-view="import"] input:not([type=file]),main[data-view="manage"] input{
+  color:#172A79!important;-webkit-text-fill-color:#172A79!important;
+  background:#FFFDF8!important;border:1px solid rgba(23,42,121,.3)!important;border-radius:.7rem;
+}
+main[data-view="import"] input[type=file]{color:#69728C}
+main[data-view="import"] input[type=file]::file-selector-button{border-radius:999px;background:#172A79;color:#FFF9F0}
+main[data-view="end"] .big-gauge .track{stroke:rgba(23,42,121,.13)}
+main[data-view="end"] .big-gauge .val{stroke:#F27658}
+main[data-view="end"] .rank{color:#F27658}
+main[data-view="end"] .miss li{border-color:rgba(23,42,121,.16)}
+main[data-view="end"] .miss .mq{color:#69728C}
+main[data-view="end"] .summary{color:#69728C}
+main[data-view="end"] .btn:not(.ghost):not(.quiet),main[data-view="import"] .btn:not(.ghost):not(.quiet){background:#172A79;color:#FFF9F0;border:0;border-radius:999px}
+main[data-view="end"] .btn.ghost,main[data-view="import"] .btn.ghost,main[data-view="manage"] .btn.ghost{border-radius:999px;color:#172A79;border-color:rgba(23,42,121,.3)}
+@media(max-width:760px){
+  main[data-view="home"] .home-stage{aspect-ratio:1.78;background-position:49% 52%}
+  main[data-view="home"] .setup{gap:.85rem}
+  main[data-view="home"] .setup h2{margin-top:.65rem}
+  main[data-view="home"] .tile{min-height:3.55rem}
+  main[data-view="game"] .face:not(.back-face){padding:clamp(1.15rem,5vw,1.55rem)}
+}
+@media(prefers-reduced-motion:reduce){
+  main[data-view="home"] .dock .btn.lg{transition:none}
 }
