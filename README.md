@@ -67,7 +67,7 @@ Le nettoyage répare uniquement les textes présents, retire les fiches graves e
 
 ## Import et gestion des listes
 
-Les fichiers `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.rtf` et `.html` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné. Le PDF est lu par PDF.js ; les tableaux sont reconstruits à partir de leur position sur la page et les manches descriptives sont regroupées jusqu’à leur ligne de réponse. Les colonnes de réponses sont détectées même lorsqu’elles commencent avant les trois quarts de la page. Les PDF scannés sans couche texte restent non pris en charge : ils nécessitent un OCR.
+Les fichiers `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.rtf` et `.html` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné. Le PDF est lu par PDF.js (chargé depuis jsDelivr au premier import : une connexion est donc nécessaire pour l'import PDF ; le moteur PDF n'est pas encore embarqué localement). Les tableaux sont reconstruits à partir de leur position sur la page et les manches descriptives sont regroupées jusqu’à leur ligne de réponse. Les colonnes de réponses sont détectées même lorsqu’elles commencent avant les trois quarts de la page. Les PDF scannés sans couche texte restent non pris en charge : ils nécessitent un OCR.
 
 L’aperçu distingue :
 - les fiches saines, affichées et cochées par défaut ;

@@ -882,7 +882,7 @@ main[data-view="home"] .home-stage{
   border-radius:1rem;
   overflow:hidden;
   background-color:#ff6b00;
-  background-image:url("Assets/amoursan-quiz-world.webp");
+  background-image:url("assets/amoursan-quiz-world.webp");
   background-size:cover;
   background-position:center 48%;
   box-shadow:7px 7px 0 #172A79, 0 14px 28px rgba(23,42,121,.13);
@@ -1000,7 +1000,7 @@ main{color:var(--text)}
 main[data-view="home"] .home-stage{
   aspect-ratio:1.78;
   min-height:0;
-  background-image:url("Assets/amoursan-quiz-world.webp");
+  background-image:url("assets/amoursan-quiz-world.webp");
   background-size:cover;
   background-position:center 52%;
   border:2px solid #172A79;
