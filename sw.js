@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v36';
+const CACHE_NAME = 'amoursan-quiz-v37';
 /* Bibliothèques externes épinglées (jsDelivr) : mises en cache à la première utilisation pour rester disponibles hors connexion. */
 const CDN_CACHE = 'amoursan-cdn-v1';
 const CDN_FILES = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js'];
@@ -19,14 +19,13 @@ const APP_FILES = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './fonts/dm-sans-latin.woff2',
-  './fonts/dm-sans-latin-ext.woff2',
-  './vendor/mammoth.browser.min.js'
+  './fonts/dm-sans-latin-ext.woff2'
 ];
-/* Copies locales facultatives (créées par scripts/vendor-libs.js) : leur absence ne doit pas bloquer l'installation. */
+/* Copies locales facultatives : leur absence ne doit pas bloquer l'installation.
+   Seul Supabase est préchargé (le démarrage en a besoin). Mammoth (DOCX) et PDF.js (PDF) sont lourds : ils ne
+   sont téléchargés qu'à la première importation, puis gardés en cache par le service worker pour le hors ligne. */
 const OPTIONAL_FILES = [
-  './vendor/supabase.js',
-  './vendor/pdfjs/pdf.mjs',
-  './vendor/pdfjs/pdf.worker.min.mjs'
+  './vendor/supabase.js'
 ];
 
 self.addEventListener('install', event => {
