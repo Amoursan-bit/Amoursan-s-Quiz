@@ -1249,20 +1249,37 @@ function playerCard(r,period){
  const first=overlay.querySelector('[data-r="close"]');if(first)first.focus();
 }
 
-/* ----- Classement : semaine en cours (remise à zéro le lundi) ou meilleure semaine de chaque joueur ----- */
+/* ----- Classement : cache court, affichage immédiat et actualisation discrète ----- */
 let lbState={period:'week'};
-async function leaderboardLoad(period){
- if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
- /* « week » : points de la semaine en cours. « all » : meilleure semaine de chaque joueur (plus de total cumulé). */
- const {data,error}=period==='all'?await supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):await supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
- if(error)throw error;return data||[];
+const LB_CACHE_TTL=90*1000,LB_CACHE=new Map(),LB_PENDING=new Map();
+async function leaderboardLoad(period,{force=false}={}){
+ if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet.');
+ const cached=LB_CACHE.get(period);
+ if(!force&&cached&&Date.now()-cached.at<LB_CACHE_TTL)return cached.rows;
+ if(LB_PENDING.has(period))return LB_PENDING.get(period);
+ const request=(async()=>{
+  let timer,controller;
+  try{
+   controller=typeof AbortController!=='undefined'?new AbortController():null;
+   let query=period==='all'?supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
+   if(controller&&typeof query.abortSignal==='function')query=query.abortSignal(controller.signal);
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(new Error('Le serveur met trop de temps à répondre. Réessaie dans un instant.'))},10000)});
+   const {data,error}=await Promise.race([query,timeout]);
+   if(error)throw error;
+   /* Une semaine ne peut pas dépasser les points cumulés du joueur. Corrige les incohérences historiques côté affichage. */
+   const rows=(data||[]).map(r=>({...r,points:Number.isFinite(Number(r.xp))?Math.min(Number(r.points)||0,Math.max(0,Number(r.xp))):Number(r.points)||0}));
+   LB_CACHE.set(period,{at:Date.now(),rows});
+   return rows;
+  }finally{clearTimeout(timer);LB_PENDING.delete(period)}
+ })();
+ LB_PENDING.set(period,request);return request;
 }
 function leaderboardView(){
  app.dataset.view='leaderboard';
- const st=lbState;let rows=null;
+ const st=lbState,cached=LB_CACHE.get(st.period);let rows=cached?.rows||null;
  app.innerHTML=`${backBtn()}<h1 class="page-title">Classement</h1>
  <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Meilleure semaine']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
- <p class="muted" id="lbmsg" role="status" aria-live="polite"></p>
+ <p class="muted" id="lbmsg" role="status" aria-live="polite">${rows?'':'Chargement du classement…'}</p>
  <ol class="lb" id="lblist"></ol>
  <p class="muted lb-foot" id="lbfoot"></p>`;
  const draw=()=>{
@@ -1273,14 +1290,16 @@ function leaderboardView(){
   const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':' Ce classement compte la meilleure semaine de chaque joueur (du lundi au dimanche, heure de Paris).';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
- const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
+ draw();
+ const refresh=async(force=false)=>{try{const fresh=await leaderboardLoad(st.period,{force});if(app.dataset.view!=='leaderboard'||lbState.period!==st.period)return;rows=fresh;const msg=$('#lbmsg');if(msg)msg.textContent='';draw()}catch(e){const msg=$('#lbmsg');if(msg)msg.innerHTML=(rows?'Actualisation impossible. Données précédentes conservées.':'Chargement impossible : '+esc(e.message||e))+' <button type="button" class="btn ghost sm" id="lbretry">Réessayer</button>';if(rows===null){rows=[];draw()}}};
  $('#back').onclick=()=>go(home);
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView();return}
-  if(b.dataset.pf!==undefined){playerCard(rows[+b.dataset.pf],st.period);return}
+  if(b.id==='lbretry'){refresh(true);return}
+  if(b.dataset.pf!==undefined){if(rows?.[+b.dataset.pf])playerCard(rows[+b.dataset.pf],st.period);return}
   if(b.dataset.report)await reportPseudo(b.dataset.report,b.dataset.name);
  };
  if(authSession&&!PROFILE)loadProfile().then(draw).catch(()=>{});
- load();
+ if(!cached||Date.now()-cached.at>=LB_CACHE_TTL)refresh(!cached);
 }
 
 function manageLists(){
