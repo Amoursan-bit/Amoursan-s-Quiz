@@ -1465,3 +1465,18 @@ main[data-view="home"] .dock::before{content:"";position:absolute;left:0;right:0
   main[data-view="home"] .home-duo .hl-faces{display:none}
   main[data-view="home"] .home-duo .hl-row:not(.duel-row-home) .hl-txt b{padding-right:0}
 }
+
+/* ----- Classement : les lignes ne dépassent plus de l'écran (la colonne de la grille pouvait s'élargir avec le pseudo) ----- */
+.lb{grid-template-columns:minmax(0,1fr)}
+.lb-row{min-width:0;max-width:100%}
+.lb-pts{min-width:2.6rem}
+
+/* ----- Accueil : Sources visible sans défilement ----- */
+main[data-view="home"] .home-stage{aspect-ratio:3.2}
+main[data-view="home"] .hero{padding-top:2.9rem}
+main[data-view="home"] .setup>div:has(.field)>h2{display:none}
+main[data-view="home"] .field{margin-bottom:.15rem;padding:.3rem 0}
+main[data-view="home"] .setup{gap:.5rem}
+main[data-view="home"] .src-fold{scroll-margin-top:.5rem}
+main[data-view="home"] .src-fold>summary{min-height:2.7rem}
+main[data-view="home"] .src-fold[open]{padding-bottom:5.5rem} /* laisse la place au bouton Commencer fixé en bas */

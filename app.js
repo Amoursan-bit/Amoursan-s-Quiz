@@ -740,6 +740,7 @@ async function homeLbRefresh(){
  finally{homeLbBusy=false}
 }
 
+let srcOpen=false;
 const srcSummary=()=>{const t=[...S.tomes].length,e=S.ext.size;return (t===9?'Les 9 tomes':t+' tome'+(t>1?'s':''))+(e?' + '+e+' liste'+(e>1?'s':''):'')+' · Modifier'};
 function home(){
  const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,{L,into,need}=levelInfo(xp);
@@ -765,13 +766,15 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <details class="src-fold">
+  <details class="src-fold"${srcOpen?' open':''}>
    <summary><span class="src-t">Sources</span><span class="src-n" id="src-n">${srcSummary()}</span></summary>
    <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
    ${IM.length?`<h3 class="src-sub">Tes listes</h3><div class="tiles lists">${IM.map(x=>`<button class="tile" aria-pressed="${S.ext.has(x.id)}" data-e="${esc(x.id)}"><b>${esc(x.name.replace(/_/g,' '))}</b><small>${fiches(x.items.length)}</small></button>`).join('')}</div>`:''}
   </details>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review" ${due?'':'disabled aria-label="Réviser : rien à réviser pour le moment"'}><span class="rv-top">Réviser${due?` <span class="pill-n">${due}</span>`:''}</span><small class="rv-sub">${due?'erreurs à revoir':'rien à revoir'}</small></button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
  </section>`;
+ const srcEl=app.querySelector('.src-fold');
+ if(srcEl)srcEl.addEventListener('toggle',()=>{srcOpen=srcEl.open;if(srcEl.open)requestAnimationFrame(()=>srcEl.scrollIntoView({behavior:'smooth',block:'start'}))});
  const refresh=()=>{const sn=$('#src-n');if(sn)sn.textContent=srcSummary();const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
  app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.t){const k=+d.t;S.tomes.has(k)?S.tomes.delete(k):S.tomes.add(k);b.setAttribute('aria-pressed',String(S.tomes.has(k)));refresh();settingsSave()}
@@ -1163,8 +1166,7 @@ async function reportPseudo(userId,name){
 function playerCard(r,period){
  if(!r)return;
  const L=levelInfo(r.xp).L,tier=tierOf(L),mine=r.user_id===authSession?.user?.id;
- const stats=[[ordinal(r.rank),'Rang'],[fmt(r.points),period==='week'?'Cette semaine':'Points']];
- if(period==='week')stats.push([fmt(r.xp),'Total']);
+ const stats=[[ordinal(r.rank),'Rang'],[fmt(r.points),period==='week'?'Cette semaine':'Meilleure semaine']];
  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
  overlay.innerHTML=`<section class="aq-dialog aq-player" role="dialog" aria-modal="true" aria-labelledby="pl-name">${avatarHTML(r.avatar,r.pseudo,'lg')}<h2 id="pl-name">${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</h2><p class="pl-sub">Niveau ${L} · ${esc(tier.name)}</p><div class="pl-stats">${stats.map(x=>`<div><b>${x[0]}</b><small>${esc(x[1])}</small></div>`).join('')}</div><div class="aq-dialog-actions">${authSession&&!mine?'<button type="button" class="btn ghost" data-r="report">Signaler le pseudo</button>':''}<button type="button" class="btn" data-r="close">Fermer</button></div></section>`;
  document.body.appendChild(overlay);
@@ -1177,18 +1179,19 @@ function playerCard(r,period){
  const first=overlay.querySelector('[data-r="close"]');if(first)first.focus();
 }
 
-/* ----- Classement : semaine (remise à zéro le lundi) ou depuis le début ----- */
+/* ----- Classement : semaine en cours (remise à zéro le lundi) ou meilleure semaine de chaque joueur ----- */
 let lbState={period:'week'};
 async function leaderboardLoad(period){
  if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
- const {data,error}=await supabaseClient.rpc('get_leaderboard',{p_period:period,p_limit:50});
+ /* « week » : points de la semaine en cours. « all » : meilleure semaine de chaque joueur (plus de total cumulé). */
+ const {data,error}=period==='all'?await supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):await supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
  if(error)throw error;return data||[];
 }
 function leaderboardView(){
  app.dataset.view='leaderboard';
  const st=lbState;let rows=null;
  app.innerHTML=`${backBtn()}<h1 class="page-title">Classement</h1>
- <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Depuis le début']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
+ <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Meilleure semaine']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
  <p class="muted" id="lbmsg" role="status" aria-live="polite"></p>
  <ol class="lb" id="lblist"></ol>
  <p class="muted lb-foot" id="lbfoot"></p>`;
@@ -1197,7 +1200,7 @@ function leaderboardView(){
   if(rows===null){list.innerHTML='<li class="lb-empty">Chargement…</li>';foot.textContent='';return}
   const me=authSession?.user?.id;
   list.innerHTML=rows.length?rows.map((r,ix)=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span><button type="button" class="lb-open" data-pf="${ix}" aria-label="Voir le profil de ${esc(r.pseudo)}">${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span></button>${authSession&&!mine?`<button type="button" class="lb-report" data-report="${esc(r.user_id)}" data-name="${esc(r.pseudo)}" aria-label="Signaler le pseudo ${esc(r.pseudo)}" title="Signaler ce pseudo">⚑</button>`:''}</li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
-  const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':'';
+  const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':' Ce classement compte la meilleure semaine de chaque joueur (du lundi au dimanche, heure de Paris).';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
  const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
