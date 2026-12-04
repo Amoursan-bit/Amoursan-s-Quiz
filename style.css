@@ -1169,3 +1169,57 @@ main[data-view="home"] .profile-access:hover{background:#172A79;color:#FFF9F0}
 @keyframes aqFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes aqDialogIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(max-width:380px){.aq-dialog{padding:1.15rem}.aq-dialog-actions{gap:.45rem}.aq-dialog .btn{padding:0 1rem}}
+
+/* ---------- Retouches : menu en haut à gauche, profil en avatar, champs mot de passe ---------- */
+main[data-view="home"] .profile-access{width:2.6rem;min-height:2.6rem;padding:0;justify-content:center;gap:0}
+main[data-view="home"] .profile-access::before{content:none}
+main[data-view="home"] .profile-access.on{background:#172A79;color:#FFF9F0;border-color:#172A79;box-shadow:3px 3px 0 #F27658}
+.profile-access svg,.menu-access svg{width:1.3rem;height:1.3rem}
+.profile-access b{font-size:1rem;font-weight:900;line-height:1}
+main[data-view="home"] .menu-access{
+  position:absolute;top:.2rem;left:0;z-index:4;display:inline-flex;align-items:center;justify-content:center;
+  width:2.6rem;min-height:2.6rem;padding:0;border:1px solid rgba(23,42,121,.28);border-radius:999px;
+  background:#FFFCF5;color:#172A79;cursor:pointer;box-shadow:0 4px 12px rgba(23,42,121,.08)
+}
+main[data-view="home"] .menu-access:hover{background:#172A79;color:#FFF9F0}
+
+.dock-row{display:flex;align-items:stretch;gap:.5rem}
+main[data-view="home"] .dock.stack .dock-row .btn.lg{flex:1;width:auto}
+main[data-view="home"] .dock .review-btn{
+  flex:none;min-height:2.8rem;padding:0 .95rem;border-radius:.7rem;
+  background:#FFF1EA;color:#B8442B;border:1.5px solid #F27658;box-shadow:none;
+  font-size:.86rem;font-weight:800;white-space:nowrap
+}
+main[data-view="home"] .dock .review-btn:hover{background:#FBDDCF}
+
+.aq-menu{width:min(100%,24rem)}
+.aq-menu h2{margin:0 0 .8rem}
+.aq-menu h2::before{display:none}
+.aq-menu-list{display:grid;gap:.5rem;margin-bottom:1rem}
+.aq-menu-item{
+  display:flex;align-items:center;gap:.8rem;width:100%;padding:.7rem .9rem;border:1px solid rgba(23,42,121,.18);
+  border-radius:.8rem;background:#FFFDF8;color:#172A79;text-align:left;cursor:pointer;font:inherit;
+  transition:background-color .14s,border-color .14s
+}
+.aq-menu-item:hover,.aq-menu-item:focus-visible{background:#F5EFE2;border-color:rgba(23,42,121,.4)}
+.aq-menu-item i{flex:none;width:.65rem;height:.65rem;border-radius:50%;background:var(--dot,#172A79)}
+.aq-menu-item b{display:block;font-size:.95rem;font-weight:800}
+.aq-menu-item small{display:block;margin-top:.1rem;color:#69728C;font-size:.76rem}
+
+.pw-wrap{position:relative}
+.field-block .pw-wrap input{width:100%;padding-right:3rem}
+.pw-eye{
+  position:absolute;top:50%;right:.3rem;transform:translateY(-50%);display:grid;place-items:center;
+  width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;background:transparent;color:#69728C;cursor:pointer
+}
+.pw-eye:hover,.pw-eye[aria-pressed="true"]{color:#172A79}
+.pw-eye svg{width:1.25rem;height:1.25rem}
+.auth-forgot{display:flex;justify-content:flex-end;margin-top:.5rem}
+.link-btn{padding:.2rem 0;border:0;background:none;color:#172A79;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.auth-forgot .link-btn{font-size:.86rem}
+.link-btn:hover{color:#F27658}
+.btn.auth-main{width:100%;margin-top:1.1rem}
+.auth-switch{margin:1rem 0 0;text-align:center;color:#69728C;font-size:.9rem}
+.pw-hint{min-height:1.2rem;margin:.55rem 0 0;font-size:.82rem;color:#69728C}
+.pw-hint.ok{color:#168D99}
+.pw-hint.ko{color:#C33F46}

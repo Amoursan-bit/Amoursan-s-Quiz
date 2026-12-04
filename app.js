@@ -345,7 +345,9 @@ function uiDialog({title='Confirmation',message='',kind='confirm',value='',place
 }
 
 let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
-let supabaseClient=null, authSession=null, authMessage='';
+let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='';
+/* Mode de l'écran de compte : signin | signup | forgot | recovery. Le lien de réinitialisation arrive avec type=recovery dans l'adresse ; on le lit avant que Supabase ne la nettoie. */
+let authMode=/(^|[#&?])type=recovery\b/.test(location.hash+location.search)?'recovery':'signin';
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
 /* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
 const DBNAME='herbier';
@@ -434,6 +436,10 @@ const ICON={
  skip:svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
  time:svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
  back:svg('<path d="M19 12H5M11 6l-6 6 6 6"/>'),
+ user:svg('<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.9-3.8 3.7-5.6 7.2-5.6s6.3 1.8 7.2 5.6"/>'),
+ menu:svg('<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>'),
+ eye:svg('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+ eyeoff:svg('<path d="M3 3l18 18M10.4 5.7A9.5 9.5 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3.2 3.9M6.6 6.9A15.6 15.6 0 0 0 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.3-1M9.9 9.9a2.8 2.8 0 0 0 4.2 3.7"/>'),
  flame:'<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0c1 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 1 1 2 1.5 1.5C5 4 5 2 6 0z" fill="currentColor"/></svg>'
 };
 const mark=()=>`<img class="mark" src="assets-amoursan-logo.png" alt="Logo Amoursan : A-ruban métallique turquoise, bleu et orange" width="360" height="300" decoding="async">`;
@@ -491,7 +497,8 @@ function home(){
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
-  <button class="profile-access" id="account" type="button" aria-label="Accéder au profil">${authSession?'Mon profil':'Connexion'}</button>
+  <button class="menu-access" id="menu" type="button" aria-label="Ouvrir le menu" aria-haspopup="dialog">${ICON.menu}</button>
+  <button class="profile-access${authSession?' on':''}" id="account" type="button" aria-label="${authSession?'Mon profil':'Connexion'}" title="${authSession?'Mon profil':'Connexion'}">${authSession?`<b>${esc((authSession.user?.email||'?').trim().charAt(0).toUpperCase()||'?')}</b>`:ICON.user}</button>
   ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
@@ -513,8 +520,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
-  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
+  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
  app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
@@ -522,28 +528,68 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='account')go(authView);else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='community')go(communityView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
+  else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart())}
 }
 
-/* ----- Compte Supabase : première étape, authentification uniquement ----- */
+/* ----- Menu de l'accueil : les outils secondaires, rangés derrière le bouton en haut à gauche ----- */
+function homeMenu(){
+ const items=[
+  ['Importer','Ajouter tes propres questions',importView,'#1B9EAA'],
+  ['Communauté','Listes partagées',communityView,'#F27658'],
+  ['Gérer les listes','Tes listes importées',manageLists,'#172A79'],
+  ['Historique','Tes parties passées',historyView,'#1B9EAA'],
+  ['Sauvegarde','Exporter ou restaurer',backupView,'#F27658']
+ ];
+ const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
+ overlay.innerHTML=`<section class="aq-dialog aq-menu" role="dialog" aria-modal="true" aria-labelledby="aq-menu-title"><h2 id="aq-menu-title">Menu</h2><div class="aq-menu-list">${items.map((x,i)=>`<button type="button" class="aq-menu-item" data-i="${i}" style="--dot:${x[3]}"><i></i><span><b>${esc(x[0])}</b><small>${esc(x[1])}</small></span></button>`).join('')}</div><div class="aq-dialog-actions"><button type="button" class="btn ghost" data-close="1">Fermer</button></div></section>`;
+ document.body.appendChild(overlay);
+ const close=()=>{document.removeEventListener('keydown',key);overlay.classList.add('closing');setTimeout(()=>overlay.remove(),140)};
+ const key=e=>{if(e.key==='Escape')close()};
+ document.addEventListener('keydown',key);
+ overlay.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&b.dataset.i!==undefined){close();go(items[+b.dataset.i][2])}else if((b&&b.dataset.close)||e.target===overlay)close()});
+ overlay.querySelector('.aq-menu-item')?.focus();
+}
+
+/* ----- Compte Supabase : connexion, inscription, mot de passe oublié ----- */
+function pwField(id,label,ac,ph){
+ return `<div class="field-block"><label class="lbl" for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${ac}" minlength="8" required placeholder="${ph}"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Afficher le mot de passe" aria-pressed="false">${ICON.eye}</button></div></div>`;
+}
 function authView(){
  app.dataset.view='account';
  const email=authSession?.user?.email||'';
- app.innerHTML=`${backBtn()}<h1 class="page-title">${authSession?'Mon compte':'Connexion'}</h1>
+ const mode=authMode==='recovery'?'recovery':authSession?'account':authMode;
+ const titles={account:'Mon compte',signin:'Connexion',signup:'Créer un compte',forgot:'Mot de passe oublié',recovery:'Nouveau mot de passe'};
+ const emailField=`<div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com" value="${esc(authEmailDraft)}"></div>`;
+ const bodies={
+  account:`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn ghost" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`,
+  signin:`<p class="muted">Connecte-toi pour retrouver ta progression sur tous tes appareils. Tu peux aussi continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','current-password','Ton mot de passe')}<div class="auth-forgot"><button type="button" class="link-btn" id="to-forgot">Mot de passe oublié ?</button></div><button class="btn auth-main" id="auth-submit">Se connecter</button><p class="auth-switch">Pas encore de compte ? <button type="button" class="link-btn" id="to-signup">Créer un compte</button></p>`,
+  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
+  forgot:`<p class="muted">Indique l’adresse e-mail de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.</p>${emailField}<button class="btn auth-main" id="auth-submit">Envoyer le lien</button><p class="auth-switch"><button type="button" class="link-btn" id="to-signin">Retour à la connexion</button></p>`,
+  recovery:`<p class="muted">Choisis ton nouveau mot de passe, puis confirme-le.</p>${pwField('auth-password','Nouveau mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Enregistrer le mot de passe</button>`
+ };
+ app.innerHTML=`${backBtn()}<h1 class="page-title">${titles[mode]}</h1>
  <section class="item">
-  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn ghost" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
-  <div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com"></div>
-  <div class="field-block"><label class="lbl" for="auth-password">Mot de passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum"></div>
-  <div class="actions"><button class="btn" id="signin">Se connecter</button><button class="btn ghost" id="signup">Créer un compte</button></div>`}
+  ${bodies[mode]}
   <p class="muted" id="auth-msg" role="status" aria-live="polite">${esc(authMessage)}</p>
  </section>`;
- $('#back').onclick=()=>go(home);
+ $('#back').onclick=()=>{if(authMode!=='recovery')authMode='signin';authMessage='';go(home)};
  const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
+ const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authMode=m;authMessage='';authView()};
+ if($('#to-signup'))$('#to-signup').onclick=switchTo('signup');
+ if($('#to-signin'))$('#to-signin').onclick=switchTo('signin');
+ if($('#to-forgot'))$('#to-forgot').onclick=switchTo('forgot');
+ app.querySelectorAll('[data-eye]').forEach(btn=>btn.onclick=()=>{const inp=$('#'+btn.dataset.eye),show=inp.type==='password';inp.type=show?'text':'password';btn.innerHTML=show?ICON.eyeoff:ICON.eye;btn.setAttribute('aria-pressed',String(show));btn.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe')});
+ const hint=$('#pw-hint');
+ if(hint){const upd=()=>{const a=$('#auth-password').value,b=$('#auth-password2').value;if(!b){hint.textContent='';hint.className='pw-hint';return}const same=a===b;hint.textContent=same?'✓ Les deux mots de passe correspondent.':'Les deux mots de passe sont différents.';hint.className='pw-hint '+(same?'ok':'ko')};$('#auth-password').oninput=upd;$('#auth-password2').oninput=upd}
+ const submit=$('#auth-submit');
+ app.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'&&submit){e.preventDefault();submit.click()}});
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
- if(authSession){$('#syncnow').onclick=async()=>{msg('Synchronisation…');const r=await syncAccountData();msg(r.ok?'Synchronisation terminée. Tes données sont à jour.':'Synchronisation impossible : '+(r.error?.message||'vérifie ta connexion Internet et réessaie.'));if(r.ok)home()};$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMessage='Tu es déconnecté.';go(home)};return}
+ if(mode==='account'){$('#syncnow').onclick=async()=>{msg('Synchronisation…');const r=await syncAccountData();msg(r.ok?'Synchronisation terminée. Tes données sont à jour.':'Synchronisation impossible : '+(r.error?.message||'vérifie ta connexion Internet et réessaie.'));if(r.ok)home()};$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};return}
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
- $('#signin').onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)};
- $('#signup').onclick=async()=>{const c=credentials();if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')};
+ if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
+ else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value;if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
+ else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+error.message);msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
+ else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+error.message);try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
 }
 
 /* ----- Partie ----- */
@@ -846,7 +892,7 @@ function historyView(){
 async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await uiDialog({title:'Révision',message:'Aucune fiche à réviser pour le moment.',kind:'alert'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
