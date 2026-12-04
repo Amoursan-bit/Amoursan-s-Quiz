@@ -724,8 +724,11 @@ function homeLbInner(rows){
  if(!sorted)txt=(!supabaseClient||!navigator.onLine)?'Disponible avec Internet':'Chargement…';
  else if(!sorted.length)txt='Personne pour l’instant : sois le premier !';
  else{const me=authSession?.user?.id,top=sorted[0],mine=me?sorted.find(r=>r.user_id===me):null;
-  txt=mine&&top.user_id===me?'Tu es en tête ! '+fmt(top.points)+' pts':esc(top.pseudo)+' en tête · '+fmt(top.points)+' pts'+(mine?' · Toi : '+ordinal(mine.rank):'')}
- return `<span class="hl-faces" aria-hidden="true">${[0,1,2].map(i=>faces[i]?avatarHTML(faces[i].avatar,faces[i].pseudo):'<i class="hl-ph"></i>').join('')}</span><span class="hl-txt"><b>Classement de la semaine</b><small>${txt}</small></span><span class="hl-go" aria-hidden="true">›</span>`;
+  const second=sorted[1];
+  if(mine&&top.user_id===me)txt='Semaine · Toi : '+fmt(top.points)+(second?' · 2e : '+fmt(second.points):' · 1er');
+  else if(mine)txt='Semaine · Toi : '+fmt(mine.points)+' · 1er : '+fmt(top.points);
+  else txt='Semaine · '+esc(top.pseudo)+' en tête : '+fmt(top.points)}
+ return `<span class="hl-faces" aria-hidden="true">${[0,1,2].map(i=>faces[i]?avatarHTML(faces[i].avatar,faces[i].pseudo):'<i class="hl-ph"></i>').join('')}</span><span class="hl-txt"><b>Classement</b><small>${txt}</small></span><span class="hl-go" aria-hidden="true">›</span>`;
 }
 function homeLbRow(){return `<button type="button" class="tile hl-row" id="hl-open">${homeLbInner(HOMELB?HOMELB.rows:null)}</button>`}
 async function homeLbRefresh(){
@@ -751,8 +754,8 @@ function home(){
   <i class="rule"></i>
   <dl class="stats">
    <div><dt>Points</dt><dd>${fmt(xp)}</dd></div>
-   <div><dt>Record de série</dt><dd>${ST.best||0}</dd></div>
-   <div><dt>Niveau</dt><dd class="lvl-cell"><span class="gauge" style="--v:${into/need*100}" role="img" aria-label="Niveau ${L}, ${into} points sur ${need} vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span>${tierChip(L)}</dd></div>
+   <div><dt>Série max</dt><dd>${ST.best||0}</dd></div>
+   <div><dt>Niveau</dt><dd class="lvl-cell"><span class="gauge" style="--v:${into/need*100}" role="img" aria-label="Niveau ${L}, ${into} points sur ${need} vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span>${tierChip(L)}<small class="lvl-xp">${fmt(into)} / ${fmt(need)} pts</small></dd></div>
   </dl>
  </section>
  <section class="setup">
@@ -767,7 +770,7 @@ function home(){
    <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
    ${IM.length?`<h3 class="src-sub">Tes listes</h3><div class="tiles lists">${IM.map(x=>`<button class="tile" aria-pressed="${S.ext.has(x.id)}" data-e="${esc(x.id)}"><b>${esc(x.name.replace(/_/g,' '))}</b><small>${fiches(x.items.length)}</small></button>`).join('')}</div>`:''}
   </details>
-  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review" ${due?'':'disabled aria-label="Réviser : rien à réviser pour le moment"'}>Réviser${due?` <span class="pill-n">${due}</span>`:''}</button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
+  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review" ${due?'':'disabled aria-label="Réviser : rien à réviser pour le moment"'}><span class="rv-top">Réviser${due?` <span class="pill-n">${due}</span>`:''}</span><small class="rv-sub">${due?'erreurs à revoir':'rien à revoir'}</small></button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
  </section>`;
  const refresh=()=>{const sn=$('#src-n');if(sn)sn.textContent=srcSummary();const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
  app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
