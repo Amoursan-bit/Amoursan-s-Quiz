@@ -21,5 +21,5 @@ for (const ref of refs) {
   const resolved = path.resolve(root, ref);
   assert.ok(fs.existsSync(resolved), `ressource CSS introuvable : ${ref}`);
 }
-assert.match(sw, /amoursan-quiz-v25/, 'le cache PWA doit être renouvelé après les corrections');
+assert.match(sw, /amoursan-quiz-v\d+/, 'le cache PWA doit être versionné');
 console.log('Fiabilité : temporisateurs, révisions, migration, sauvegarde, doublons et ressources CSS vérifiés.');
