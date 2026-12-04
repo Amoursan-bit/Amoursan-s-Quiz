@@ -921,10 +921,10 @@ main[data-view="home"] .stats>div{
 }
 main[data-view="home"] .stats>div:first-child{padding-left:0;border-left:0}
 main[data-view="home"] .stats dd{font-size:1.45rem}
-main[data-view="home"] .stats dt{font-size:.66rem;letter-spacing:.1em;text-transform:uppercase}
+main[data-view="home"] .stats dt{font-size:.78rem;letter-spacing:.1em;text-transform:uppercase}
 main[data-view="home"] .gauge{width:2.5rem;height:2.5rem}
 main[data-view="home"] .setup{gap:.75rem;padding-top:0}
-main[data-view="home"] .setup h2{margin:.5rem 0 .55rem;font-size:.72rem}
+main[data-view="home"] .setup h2{margin:.5rem 0 .55rem;font-size:.84rem}
 main[data-view="home"] .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
 main[data-view="home"] .tile{
   min-height:3.05rem;padding:.48rem .58rem;
@@ -932,7 +932,7 @@ main[data-view="home"] .tile{
   box-shadow:inset 0 0 0 1px rgba(23,42,121,.24),3px 3px 0 rgba(23,42,121,.08);
 }
 main[data-view="home"] .tile b{font-size:.82rem}
-main[data-view="home"] .tile small{font-size:.66rem}
+main[data-view="home"] .tile small{font-size:.78rem}
 main[data-view="home"] .field{margin-bottom:.45rem}
 main[data-view="home"] .tools{margin-top:.45rem;gap:.35rem}
 main[data-view="home"] .tools .btn{min-height:2.25rem;padding:0 .8rem;font-size:.76rem}
@@ -1386,3 +1386,10 @@ main[data-view="home"] .hl-row{flex-direction:row;align-items:center;justify-con
 .duel-countdown{flex:1;display:grid;place-content:center;gap:.5rem;text-align:center}
 .duel-countdown b{font:800 7rem/1 var(--font);color:var(--teal);font-variant-numeric:tabular-nums}
 .duel-live{margin:.35rem 0 0;font-size:.8125rem;color:var(--muted);text-align:center;min-height:1.2em}
+
+/* ----- Accueil : Affrontement mis en avant, bouton Réviser inactif ----- */
+main[data-view="home"] .duel-row-home{min-height:4.4rem;margin-top:.6rem;background:linear-gradient(135deg,#F27658,#E2573A);border-color:transparent;box-shadow:0 8px 20px rgba(226,87,58,.28)}
+main[data-view="home"] .duel-row-home .hl-txt b{font-size:1.05rem;color:#fff}
+main[data-view="home"] .duel-row-home .hl-txt small{color:rgba(255,255,255,.92);white-space:normal}
+main[data-view="home"] .duel-row-home .hl-go{color:#fff}
+main[data-view="home"] .dock .review-btn:disabled{opacity:.45;cursor:not-allowed}

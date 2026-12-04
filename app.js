@@ -767,14 +767,15 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
+  <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review" ${due?'':'disabled aria-label="Réviser : rien à réviser pour le moment"'}>Réviser${due?` <span class="pill-n">${due}</span>`:''}</button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
  app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.t){const k=+d.t;S.tomes.has(k)?S.tomes.delete(k):S.tomes.add(k);b.setAttribute('aria-pressed',String(S.tomes.has(k)));refresh();settingsSave()}
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
-  else if(d.n){S.n=+d.n;settingsSave();home()}
-  else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
+  else if(d.n||d.c!==undefined){/* on met seulement les boutons à jour : pas de reconstruction de la page (défilement et animations conservés) */
+   if(d.n)S.n=+d.n;else S.chrono=+d.c;
+   b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));settingsSave()}
   else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart());else if(b.id==='hl-open')go(leaderboardView);else if(b.id==='duel-open')go(()=>duelHome())}
  if(authSession&&!PROFILE)loadProfile().then(()=>{const b=app.dataset.view==='home'&&$('#account');if(b&&PROFILE)b.innerHTML=profileBtnInner()}).catch(()=>{});
  homeLbRefresh();
