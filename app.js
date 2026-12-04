@@ -446,6 +446,21 @@ const mark=()=>`<img class="mark" src="assets-amoursan-logo.png" alt="Logo Amour
 /* Niveaux progressifs : passer du niveau L au suivant coûte 200 + 100×L points (200, 300, 400…). */
 function levelInfo(xp){let L=0,left=Math.max(0,Math.floor(xp||0)),need=200;while(left>=need){left-=need;L++;need=200+100*L}return{L,into:left,need}}
 const lvl=()=>levelInfo(ST.xp).L;
+/* Titres : l'icône et le nom changent avec le niveau (le niveau 60 donne « Grand maître »). */
+const TIERS=[
+ {from:0,name:'Graine',color:'#1B9EAA',icon:svg('<path d="M12 20.5c-4 0-6.2-3-6.2-6.3 0-4 3.2-8 6.2-10.2 3 2.2 6.2 6.2 6.2 10.2 0 3.3-2.2 6.3-6.2 6.300z"/><path d="M12 20.5v-9"/>')},
+ {from:5,name:'Pousse',color:'#1B9EAA',icon:svg('<path d="M12 21v-9"/><path d="M12 12C12 8 9 6 5 6c0 4 3 6 7 6z"/><path d="M12 14.500c0-3 2-5 6-5 0 3-2 5-6 5z"/>')},
+ {from:10,name:'Tige',color:'#168D99',icon:svg('<path d="M12 21V5"/><path d="M12 9c0-3-2-5-5-5 0 3 2 5 5 5z"/><path d="M12 13c0-3 2-5 5-5 0 3-2 5-5 5z"/><path d="M12 17.500c0-2-1.5-3.5-4-3.5 0 2 1.5 3.5 4 3.500z"/>')},
+ {from:20,name:'Fleur',color:'#F27658',icon:svg('<circle cx="12" cy="9" r="2"/><circle cx="12" cy="4.8" r="1.8"/><circle cx="16.2" cy="9" r="1.8"/><circle cx="7.8" cy="9" r="1.8"/><circle cx="12" cy="13.2" r="1.8"/><path d="M12 15v6"/>')},
+ {from:30,name:'Érudit',color:'#172A79',icon:svg('<path d="M3.5 5.500c3-1 6-1 8.5 1v13c-2.5-2-5.5-2-8.5-1z"/><path d="M20.5 5.500c-3-1-6-1-8.5 1v13c2.5-2 5.5-2 8.5-1z"/>')},
+ {from:40,name:'Sage',color:'#172A79',icon:svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.900c.6.5 1 1.2 1 2.100h5c0-.9.4-1.6 1-2.100A6 6 0 0 0 12 3z"/>')},
+ {from:50,name:'Génie',color:'#F27658',icon:svg('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.100L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')},
+ {from:60,name:'Grand maître',color:'#C98A12',icon:svg('<path d="M4 19h16"/><path d="M5 19L3.5 8.500l5 4L12 5l3.5 7.5 5-4L19 19"/><circle cx="12" cy="14.5" r=".8"/>')}
+];
+const tierOf=L=>{let t=TIERS[0];for(const x of TIERS)if(L>=x.from)t=x;return t};
+const nextTier=L=>TIERS.find(x=>x.from>L)||null;
+const tierChip=(L,cls='')=>{const t=tierOf(L);return `<span class="tier-chip ${cls}" style="--c:${t.color}" title="${esc(t.name)}" role="img" aria-label="Titre : ${esc(t.name)}">${t.icon}</span>`};
+
 const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20" pathLength="100"/><circle class="val" cx="24" cy="24" r="20" pathLength="100"/></svg>`;
 
 /* Confettis : rubans courts aux couleurs de la marque, projetés en 3D depuis la carte. */
@@ -506,7 +521,7 @@ function home(){
   <dl class="stats">
    <div><dt>Points</dt><dd>${fmt(xp)}</dd></div>
    <div><dt>Record de série</dt><dd>${ST.best||0}</dd></div>
-   <div><dt>Niveau</dt><dd><span class="gauge" style="--v:${into/need*100}" role="img" aria-label="Niveau ${L}, ${into} points sur ${need} vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span></dd></div>
+   <div><dt>Niveau</dt><dd class="lvl-cell"><span class="gauge" style="--v:${into/need*100}" role="img" aria-label="Niveau ${L}, ${into} points sur ${need} vers le niveau suivant">${gaugeCircles()}<b>${L}</b></span>${tierChip(L)}</dd></div>
   </dl>
  </section>
  <section class="setup">
@@ -551,6 +566,23 @@ function homeMenu(){
 }
 
 /* ----- Compte Supabase : connexion, inscription, mot de passe oublié ----- */
+function profileBody(email){
+ const xp=ST.xp||0,{L,into,need}=levelInfo(xp),t=tierOf(L),nt=nextTier(L);
+ const sess=SESS||[],played=sess.length,good=sess.reduce((a,x)=>a+(x.score||0),0),total=sess.reduce((a,x)=>a+(x.score||0)+((x.misses||[]).length),0);
+ const rate=total?Math.round(good/total*100)+' %':'–';
+ const due=REVIEW.filter(x=>x.due<=Date.now()).length;
+ const since=authSession?.user?.created_at?new Date(authSession.user.created_at).toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
+ const initial=esc((email||'?').trim().charAt(0).toUpperCase()||'?');
+ const stat=(v,l)=>`<div><dd>${v}</dd><dt>${l}</dt></div>`;
+ return `<div class="prof-head"><span class="prof-avatar" aria-hidden="true">${initial}</span><div><b class="prof-mail">${esc(email)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}</div></div>
+  <div class="prof-level">${tierChip(L,'big')}<div><small>Niveau ${L}</small><b class="prof-title">${esc(t.name)}</b><div class="prof-bar" role="img" aria-label="${into} points sur ${need} vers le niveau ${L+1}"><i style="width:${Math.round(into/need*100)}%"></i></div><small>${fmt(into)} / ${fmt(need)} points vers le niveau ${L+1}</small></div></div>
+  <p class="prof-next">${nt?`Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).`:'Tu as atteint le titre le plus élevé. Bravo !'}</p>
+  <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite')}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
+  <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.</p>
+  <h2 class="prof-h">Titres</h2>
+  <ul class="tiers">${TIERS.map(x=>`<li class="${L>=x.from?'got':''}${x===t?' cur':''}" style="--c:${x.color}"><span class="tier-chip" aria-hidden="true">${x.icon}</span><b>${esc(x.name)}</b><small>niv. ${x.from}</small></li>`).join('')}</ul>
+  <p class="prof-sync" id="sync-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>${esc(syncLabel())}</span></p><p class="muted">Ta progression est liée à ton compte et se synchronise automatiquement dès que tu as Internet. Tes données locales sont toujours conservées.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div>`;
+}
 function pwField(id,label,ac,ph){
  return `<div class="field-block"><label class="lbl" for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${ac}" minlength="8" required placeholder="${ph}"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Afficher le mot de passe" aria-pressed="false">${ICON.eye}</button></div></div>`;
 }
@@ -561,7 +593,7 @@ function authView(){
  const titles={account:'Mon compte',signin:'Connexion',signup:'Créer un compte',forgot:'Mot de passe oublié',recovery:'Nouveau mot de passe'};
  const emailField=`<div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com" value="${esc(authEmailDraft)}"></div>`;
  const bodies={
-  account:`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn ghost" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`,
+  account:profileBody(email),
   signin:`<p class="muted">Connecte-toi pour retrouver ta progression sur tous tes appareils. Tu peux aussi continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','current-password','Ton mot de passe')}<div class="auth-forgot"><button type="button" class="link-btn" id="to-forgot">Mot de passe oublié ?</button></div><button class="btn auth-main" id="auth-submit">Se connecter</button><p class="auth-switch">Pas encore de compte ? <button type="button" class="link-btn" id="to-signup">Créer un compte</button></p>`,
   signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
   forgot:`<p class="muted">Indique l’adresse e-mail de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.</p>${emailField}<button class="btn auth-main" id="auth-submit">Envoyer le lien</button><p class="auth-switch"><button type="button" class="link-btn" id="to-signin">Retour à la connexion</button></p>`,
@@ -584,7 +616,7 @@ function authView(){
  const submit=$('#auth-submit');
  app.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'&&submit){e.preventDefault();submit.click()}});
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
- if(mode==='account'){$('#syncnow').onclick=async()=>{msg('Synchronisation…');const r=await syncAccountData();msg(r.ok?'Synchronisation terminée. Tes données sont à jour.':'Synchronisation impossible : '+(r.error?.message||'vérifie ta connexion Internet et réessaie.'));if(r.ok)home()};$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};return}
+ if(mode==='account'){autoSync('profil');$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};return}
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
  if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
  else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value;if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
@@ -652,7 +684,7 @@ async function end(){
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
  <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
-  <div><p class="rank">${r}</p><p class="summary"><b>${G.pts}</b> points<br>meilleure série <b>${G.best}</b>${after>before?`<br>Niveau <b>${after}</b> atteint`:''}</p></div></div>
+  <div><p class="rank">${r}</p><p class="summary"><b>${G.pts}</b> points<br>meilleure série <b>${G.best}</b>${after>before?`<br>Niveau <b>${after}</b> atteint${tierOf(after).name!==tierOf(before).name?` · nouveau titre : <b>${esc(tierOf(after).name)}</b>`:''}`:''}</p></div></div>
  ${misses.length?`<h2>À revoir</h2><ol class="miss">${misses.map(m=>`<li><span class="mq">${esc(m.q)}</span><b>${esc(pretty(m.a))}</b>${otherForms(m.a)?`<small>${esc(otherForms(m.a))}</small>`:''}<span class="why">${esc(m.reason)}</span></li>`).join('')}</ol><div class="row"><button class="btn" id="retry">Rejouer les ratées</button></div>`:'<p class="summary">Sans faute.</p>'}
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
@@ -893,6 +925,24 @@ async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
 async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+/* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
+   Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
+function syncLabel(){
+ if(!navigator.onLine)return 'Hors connexion : synchronisation dès le retour d’Internet';
+ if(lastSyncAt)return 'Synchronisé à '+new Date(lastSyncAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+ return 'Synchronisation automatique activée';
+}
+async function autoSync(){
+ if(!authSession||!navigator.onLine||!supabaseClient||document.hidden)return;
+ const view=app.dataset.view;if(view==='game')return;
+ const xpBefore=ST.xp||0,r=await syncAccountData();
+ if(app.dataset.view==='account'){const el=$('#sync-status span');if(el)el.textContent=r.ok?syncLabel():'Synchronisation à relancer : nouvelle tentative automatique bientôt'}
+ else if(r.ok&&app.dataset.view==='home'&&(ST.xp||0)!==xpBefore)home();
+}
+window.addEventListener('online',()=>autoSync());
+window.addEventListener('offline',()=>{const el=$('#sync-status span');if(el)el.textContent=syncLabel()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync()});
+setInterval(()=>autoSync(),120000);
 init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
