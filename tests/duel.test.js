@@ -15,6 +15,15 @@ assert.equal(D.duelCleanCode('K7P2XX'), '');
 assert.equal(D.duelCleanCode('K7P2O'), '', 'le O est exclu');
 assert.equal(D.duelCleanCode(null), '');
 
+// --- Saisie : code seul, collé avec du texte, ou lien complet
+assert.equal(D.duelExtractCode('k7p2x'), 'K7P2X');
+assert.equal(D.duelExtractCode('Code : K7P2X'), 'K7P2X');
+assert.equal(D.duelExtractCode(' K7P2X\n'), 'K7P2X');
+assert.equal(D.duelExtractCode('https://exemple.fr/quiz/?duel=k7p2x'), 'K7P2X');
+assert.equal(D.duelExtractCode('Rejoins-moi ! https://exemple.fr/?duel=K7P2X'), 'K7P2X');
+assert.equal(D.duelExtractCode('K7P'), '');
+assert.equal(D.duelExtractCode(null), '');
+
 // --- Tirage : au hasard dans toute la base, sans doublon d'énoncé, sans fiche écartée
 const base = [];
 for (let i = 0; i < 100; i++) base.push([1 + i % 9, 'Question ' + i + ' ?', 'Réponse ' + i]);
