@@ -22,4 +22,15 @@ for (const ref of refs) {
   assert.ok(fs.existsSync(resolved), `ressource CSS introuvable : ${ref}`);
 }
 assert.match(sw, /amoursan-quiz-v\d+/, 'le cache PWA doit être versionné');
+
+// Démarrage : l'accueil ne doit plus attendre la synchro réseau.
+assert.match(app, /authMode==='recovery'\?authView\(\):home\(\);if\(authSession\)startupSync\(\)/, 'l’accueil doit s’afficher avant la synchro du démarrage');
+assert.doesNotMatch(app.split('async function init(){')[1].split('/* Synchronisation automatique')[0], /await syncAccountData\(\)/, 'plus de synchro bloquante dans init()');
+assert.match(app, /if\(syncAgain\)return \{ok:true,count:mergedSessions\.length,deferred:true\}/, 'une synchro ne doit pas écraser des données modifiées pendant son déroulement');
+assert.match(sw, /request\.mode === 'navigate'[\s\S]*?cache\.match\(request\)/, 'la navigation doit répondre depuis le cache');
+// Classement : aperçu d'accueil et fiche joueur.
+assert.match(app, /id="hl-open"/, 'l’aperçu du classement doit exister sur l’accueil');
+assert.match(app, /function playerCard\(r,period\)/, 'la fiche joueur doit exister');
+assert.match(app, /data-pf="\$\{ix\}"/, 'les lignes du classement doivent ouvrir la fiche joueur');
+assert.match(css, /\.hl-row/, 'le style de l’aperçu du classement doit exister');
 console.log('Fiabilité : temporisateurs, révisions, migration, sauvegarde, doublons et ressources CSS vérifiés.');
