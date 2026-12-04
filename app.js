@@ -721,7 +721,7 @@ const profileBtnInner=()=>PROFILE?avatarHTML(PROFILE.avatar,PROFILE.pseudo):`<b>
 let HOMELB=null,homeLbBusy=false;
 const ordinal=n=>Number(n)===1?'1er':Number(n)+'e';
 function homeLbInner(rows){
- const sorted=rows?[...rows].sort((a,b)=>Number(a.rank)-Number(b.rank)):null,faces=sorted?sorted.slice(0,3):[];
+ const sorted=rows?lbNormalizeRows(rows):null,faces=sorted?sorted.slice(0,3):[];
  let txt;
  if(!sorted)txt=(!supabaseClient||!navigator.onLine)?'Disponible avec Internet':'Chargement…';
  else if(!sorted.length)txt='Personne pour l’instant : sois le premier !';
@@ -1252,8 +1252,15 @@ function playerCard(r,period){
 /* ----- Classement : cache local persistant, affichage immédiat et actualisation discrète ----- */
 let lbState={period:'week'};
 const LB_CACHE_TTL=90*1000,LB_TIMEOUT=7000,LB_STORAGE='amoursan-leaderboard-cache-v1:',LB_CACHE=new Map(),LB_PENDING=new Map();
+function lbNormalizeRows(input){
+ const rows=(Array.isArray(input)?input:[]).map(r=>({...r,points:Math.max(0,Number(r.points)||0)}));
+ rows.sort((a,b)=>b.points-a.points||String(a.pseudo||'').localeCompare(String(b.pseudo||''),'fr',{sensitivity:'base'}));
+ let previous=null,currentRank=0;
+ rows.forEach((r,index)=>{if(previous===null||r.points!==previous)currentRank=index+1;r.rank=currentRank;previous=r.points});
+ return rows;
+}
 function lbReadCache(period){
- try{const raw=localStorage.getItem(LB_STORAGE+period);if(!raw)return null;const saved=JSON.parse(raw);if(!saved||!Array.isArray(saved.rows)||!Number.isFinite(Number(saved.at)))return null;return {at:Number(saved.at),rows:saved.rows}}
+ try{const raw=localStorage.getItem(LB_STORAGE+period);if(!raw)return null;const saved=JSON.parse(raw);if(!saved||!Array.isArray(saved.rows)||!Number.isFinite(Number(saved.at)))return null;return {at:Number(saved.at),rows:lbNormalizeRows(saved.rows)}}
  catch(_){return null}
 }
 function lbWriteCache(period,entry){
@@ -1280,8 +1287,8 @@ async function leaderboardLoad(period,{force=false}={}){
    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(new Error('Connexion trop lente. Les dernières données disponibles restent affichées.'))},LB_TIMEOUT)});
    const {data,error}=await Promise.race([query,timeout]);
    if(error)throw error;
-   /* Une semaine ne peut pas dépasser les points cumulés du joueur. Corrige les incohérences historiques côté affichage. */
-   const rows=(data||[]).map(r=>({...r,points:Number.isFinite(Number(r.xp))?Math.min(Number(r.points)||0,Math.max(0,Number(r.xp))):Number(r.points)||0}));
+   /* Le rang renvoyé par le serveur peut être périmé ou incohérent. Le classement visible est recalculé à partir des points réels, du plus grand au plus petit. */
+   const rows=lbNormalizeRows(data||[]);
    const entry={at:Date.now(),rows};LB_CACHE.set(period,entry);lbWriteCache(period,entry);
    if(period==='week')HOMELB=entry;
    return rows;
