@@ -933,6 +933,7 @@ function ask(){
 async function verdict(val,skip,late){
  if(G.done)return;G.done=true;clearGameTimers();
  const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,CH=G.chrono??S.chrono,left=CH?Math.max(0,CH-elapsed/1000):0;
+ if(CH&&!skip&&elapsed>=CH*1000)late=true; /* le temps est mesuré à l’horloge : un minuteur gelé en arrière-plan ne donne pas de seconde chance */
  const block=new Set(G.qs.filter((_,i)=>i!==G.i).flatMap(x=>canonicals(x[1])));
  const good=!skip&&!late&&check(val,a,{block});let gain=0;
  if(good){G.ok++;G.st++;G.best=Math.max(G.best,G.st);gain=10+Math.floor(left/3)+(G.st>=3?G.st*2:0);G.pts+=gain;buzz(30)}
@@ -1303,3 +1304,5 @@ init();
 
 /* Inclinaison 3D : souris sur ordinateur, gyroscope sur téléphone. Désactivée avec prefers-reduced-motion. */
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches){const tl={r:0,x:0,y:0};function setTilt(x,y){tl.x=x;tl.y=y;if(tl.r)return;tl.r=requestAnimationFrame(()=>{tl.r=0;document.documentElement.style.setProperty('--rx',(-tl.y*5).toFixed(1)+'deg');document.documentElement.style.setProperty('--px',tl.x.toFixed(3));document.documentElement.style.setProperty('--py',tl.y.toFixed(3));document.documentElement.style.setProperty('--ry',(tl.x*7).toFixed(1)+'deg')})}addEventListener('pointermove',e=>setTilt(e.clientX/innerWidth*2-1,e.clientY/innerHeight*2-1));addEventListener('deviceorientation',e=>{if(e.gamma==null)return;setTilt(Math.max(-1,Math.min(1,e.gamma/30)),Math.max(-1,Math.min(1,((e.beta||45)-45)/30)))});let requested=false;app.addEventListener('click',async e=>{if(!requested&&e.target.closest('#go')){requested=true;try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}}})}else{document.documentElement.style.setProperty('--rx','0deg');document.documentElement.style.setProperty('--ry','0deg')}
+/* Au retour dans l’appli, une question dont le temps est écoulé est clôturée tout de suite. */
+document.addEventListener('visibilitychange',()=>{if(document.hidden||!G||G.done||G.t0==null||app.dataset.view!=='game')return;const CH=G.chrono??S.chrono;if(CH&&Date.now()-G.t0>=CH*1000){const i=$('#a');if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(i?i.value:'',false,true)}});

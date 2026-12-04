@@ -26,6 +26,15 @@ function duelCleanCode(v) {
   const s = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   return s.length === DUEL_LEN && [...s].every(c => DUEL_ALPHABET.includes(c)) ? s : '';
 }
+/* Accepte le code seul, « Code : K7P2X », ou le lien d’invitation complet. */
+function duelExtractCode(v) {
+  const raw = String(v || '');
+  const m = raw.match(/[?&]duel=([A-Za-z0-9]+)/i);
+  if (m) { const c = duelCleanCode(m[1]); if (c) return c; }
+  const whole = duelCleanCode(raw); if (whole) return whole;
+  for (const t of raw.toUpperCase().split(/[^A-Z0-9]+/)) { const c = duelCleanCode(t); if (c) return c; }
+  return '';
+}
 const duelInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v)) || 0));
 function duelTime(ms) {
   ms = Math.max(0, Number(ms) || 0);
@@ -117,19 +126,19 @@ function duelHome(code, msg, invite) {
    <p class="muted">De 2 à ${DUEL_MAX} joueurs. Mêmes questions pour tous, tirées au hasard dans toute la base. Classement aux points, puis au temps de réponse. Ces parties ne comptent pas dans ton total de points.</p>
    ${invite ? '<p class="duel-invite" role="status">Tu as été invité à une partie.</p>' : ''}
    ${needName ? `<div class="field-block"><label class="lbl" for="duel-name">Ton pseudo</label><input id="duel-name" type="text" maxlength="20" autocomplete="nickname" spellcheck="false" value="${esc(saved)}" placeholder="Au moins 3 caractères"></div>` : ''}
-   <div class="field-block"><label class="lbl" for="duel-code">Code de la partie</label><input id="duel-code" type="text" maxlength="5" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex. K7P2X" value="${esc(code || '')}"></div>
+   <div class="field-block"><label class="lbl" for="duel-code">Code de la partie</label><input id="duel-code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" enterkeyhint="go" spellcheck="false" placeholder="Ex. K7P2X" value="${esc(code || '')}"></div>
    <p class="err" id="duel-msg" role="alert">${esc(msg || (can ? '' : 'L’affrontement demande une connexion Internet.'))}</p>
    <div class="row"><button class="btn ${code ? 'lg' : 'ghost'}" id="duel-join" type="button" ${can ? '' : 'disabled'}>Rejoindre</button><button class="btn ${code ? 'ghost' : 'lg'}" id="duel-create" type="button" ${can ? '' : 'disabled'}>Créer une partie</button></div>`;
   $('#back').onclick = () => go(home);
-  $('#duel-code').oninput = e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+  $('#duel-code').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const j = $('#duel-join'); if (j && !j.disabled) j.click(); } };
   app.onclick = e => {
     const b = e.target.closest('button');
     if (!b || (b.id !== 'duel-create' && b.id !== 'duel-join')) return;
     const msgEl = $('#duel-msg'), id = duelIdentity();
     if (id.error) { msgEl.textContent = id.error; const f = $('#duel-name'); if (f) f.focus(); return; }
     if (b.id === 'duel-create') return duelOpen(duelNewCode(), true, id);
-    const c = duelCleanCode($('#duel-code').value);
-    if (!c) { msgEl.textContent = 'Code invalide : 5 caractères (lettres et chiffres).'; return; }
+    const c = duelExtractCode($('#duel-code').value);
+    if (!c) { msgEl.textContent = 'Code invalide : 5 caractères (lettres et chiffres, sans I, L, O, 0, 1).'; return; }
     duelOpen(c, false, id);
   };
   if (authSession && !PROFILE) loadProfile().then(() => { if (PROFILE && app.dataset.view === 'duel-home') { const f = $('#duel-name'); if (f) f.closest('.field-block').remove(); } }).catch(() => {});
@@ -170,7 +179,7 @@ function duelQuit() {
 }
 function duelWaitView() {
   app.dataset.view = 'duel-wait';
-  app.innerHTML = `${backBtn()}<p class="muted" role="status" style="margin-top:28vh;text-align:center">Recherche de la partie…</p>`;
+  app.innerHTML = `${backBtn()}<p class="muted" role="status" style="margin-top:28vh;text-align:center">Recherche de la partie <b>${esc(DUEL ? DUEL.code : '')}</b>…</p>`;
   $('#back').onclick = () => { duelQuit(); go(duelHome); };
 }
 
@@ -195,7 +204,7 @@ function duelSync() {
     } else {
       if (host) { D.sawHost = true; clearTimeout(D.hostTimer); D.hostTimer = 0; }
       else if (!D.hostTimer) {
-        D.hostTimer = setTimeout(() => { if (DUEL === D && !D.players.some(p => p.host)) duelFail(D.sawHost ? 'L’hôte a quitté la partie.' : 'Aucune partie ne correspond à ce code.'); }, D.sawHost ? 3000 : 6000);
+        D.hostTimer = setTimeout(() => { if (DUEL === D && !D.players.some(p => p.host)) duelFail(D.sawHost ? 'L’hôte a quitté la partie.' : 'Aucune partie ne correspond au code ' + D.code + '. Vérifie-le et que l’hôte est toujours dans la salle d’attente.'); }, D.sawHost ? 3000 : 10000);
       }
       if (host && host.game && !D.lobbySeen) return duelFail('Cette partie a déjà commencé.');
       if (list.length && list.findIndex(p => p.id === D.pid) >= DUEL_MAX) return duelFail('Cette partie est complète (' + DUEL_MAX + ' joueurs).');
@@ -367,4 +376,4 @@ function duelBoot() {
 /* Au retour au premier plan (mobile), on renvoie notre état : la connexion a pu être coupée en arrière-plan. */
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) duelTrack(); });
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { duelNewCode, duelCleanCode, duelDraw, duelSanitizeGame, duelCleanPlayer, duelRank, duelTime, DUEL_ALPHABET, DUEL_MAX };
+if (typeof module !== 'undefined' && module.exports) module.exports = { duelNewCode, duelCleanCode, duelExtractCode, duelDraw, duelSanitizeGame, duelCleanPlayer, duelRank, duelTime, DUEL_ALPHABET, DUEL_MAX };
