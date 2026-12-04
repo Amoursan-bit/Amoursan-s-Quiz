@@ -1,10 +1,13 @@
 # Amoursan’s Quiz
 
-Application de quiz 100 % locale : aucun compte, aucun serveur applicatif et aucune transmission des listes importées. Ouvrir directement `index.html` fonctionne.
+Application de quiz installable (PWA). Elle fonctionne **sans compte** : tout reste dans le navigateur (IndexedDB). Un **compte Supabase facultatif** permet de synchroniser la progression entre appareils, d'apparaître au classement et de publier des listes. Sans compte, aucune donnée ni liste importée n'est transmise. Voir « Comptes et Supabase » ci-dessous.
 
 ## Fichiers
 
-- `index.html` : interface, charge la base locale puis l’application.
+- `index.html` : page de départ ; `boot.js` charge les scripts dans l'ordre (Supabase, base de questions, application) ; `register-sw.js` enregistre le service worker.
+- `vercel.json` : en-têtes de sécurité (CSP en mode rapport).
+- `supabase/` : migrations SQL et script d'audit RLS. `docs/SUPABASE-ET-SECURITE.md` : mise en route et réglages.
+- `package.json` : `npm test` lance toutes les suites ; `tests/compte.test.js` couvre fusion de synchro, erreurs d'authentification, service worker et en-têtes.
 - `questions.js` : base unique `window.HERBIER`, autonome et ouvrable sans serveur.
 - `app.js` : moteur de correction, import et interface.
 - `style.css` : dessin et animations (expression Dark du kit Amoursan).
@@ -67,7 +70,7 @@ Le nettoyage répare uniquement les textes présents, retire les fiches graves e
 
 ## Import et gestion des listes
 
-Les fichiers `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.rtf` et `.html` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné. Le PDF est lu par PDF.js (chargé depuis jsDelivr au premier import : une connexion est donc nécessaire pour l'import PDF ; le moteur PDF n'est pas encore embarqué localement). Les tableaux sont reconstruits à partir de leur position sur la page et les manches descriptives sont regroupées jusqu’à leur ligne de réponse. Les colonnes de réponses sont détectées même lorsqu’elles commencent avant les trois quarts de la page. Les PDF scannés sans couche texte restent non pris en charge : ils nécessitent un OCR.
+Les fichiers `.pdf`, `.docx`, `.txt`, `.md`, `.csv`, `.json`, `.rtf` et `.html` peuvent être importés. Mammoth est injecté uniquement lorsqu’un `.docx` est sélectionné. Le PDF est lu par PDF.js : copie locale dans `vendor/pdfjs/` si elle existe (`node scripts/vendor-libs.js`), sinon jsDelivr (connexion nécessaire). Les tableaux sont reconstruits à partir de leur position sur la page et les manches descriptives sont regroupées jusqu’à leur ligne de réponse. Les colonnes de réponses sont détectées même lorsqu’elles commencent avant les trois quarts de la page. Les PDF scannés sans couche texte restent non pris en charge : ils nécessitent un OCR.
 
 L’aperçu distingue :
 - les fiches saines, affichées et cochées par défaut ;
@@ -96,25 +99,29 @@ Les données de révision, d’historique, de progression et de préférences so
 
 Les préférences (tomes, listes cochées, nombre de questions et durée du chrono) sont enregistrées. Les identifiants de listes importées qui n’existent plus sont ignorés.
 
+## Comptes et Supabase
+
+- Connexion, inscription, mot de passe oublié, profil public (pseudo, avatar), classement (semaine / général), communauté (listes publiées et signalements), suppression du compte.
+- La clé `publishableKey` de `supabase-config.js` est publique par conception ; la sécurité repose sur les politiques RLS (voir `supabase/audit_rls.sql`). Ne jamais mettre de clé `service_role` dans le dépôt.
+- **Synchronisation** : IndexedDB reste la copie de travail ; le cloud reçoit une fusion (maximum des points, dernière révision, union des sessions). Les listes supprimées sont mémorisées 90 jours (« pierres tombales ») pour ne pas revenir depuis le cloud.
+- Messages d'erreur d'authentification traduits (`authErrorText`).
+- Confidentialité : écran dédié dans le menu, à compléter avec ton contact (`[À COMPLÉTER]` dans `privacyView`).
+
 ## Design et accessibilité
 
-Direction visuelle issue du **Brand Kit Amoursan 1.0** : expression Dark adaptée à un outil de quiz, et non reprise d'un dashboard générique. Fond bleu nuit (`#08172B`), surfaces ardoise, DM Sans embarquée. Le turquoise (`#18B7C7`) est réservé aux actions et aux états ; l'orange (`#F28B3C`) signale les récompenses et le niveau. Les surfaces restent sobres, avec des bordures et ombres discrètes.
+Direction visuelle **éditoriale claire** (fond crème, géométrie nette, DM Sans embarquée), issue du Brand Kit Amoursan ; le symbole A ruban provient de la maquette fournie (ce n'est pas un fichier vectoriel officiel).
 
-- L'accueil met le symbole A ruban au premier plan, sans anneau orbital ni décor animé. La hiérarchie privilégie le nom du jeu, les statistiques et les réglages de session.
-- Le jeu conserve le retournement de carte : cet effet révèle la correction et sert donc directement l'interaction. Les transitions entre pages sont discrètes.
-- Les cartes et panneaux utilisent des rayons cohérents, des espacements réguliers et des contrastes lisibles.
-- Les effets non essentiels sont réduits ; `prefers-reduced-motion` est respecté.
-- Les états de réponse ne reposent pas sur la couleur seule : libellé, icône et progression les rendent également compréhensibles.
-- Le symbole utilisé dans cette version est extrait de la maquette visuelle fournie par l’utilisateur. Il reprend le rendu 3D métallique bleu, turquoise et orange. Il s’agit d’une intégration de la référence fournie, et non d’un fichier vectoriel source officiel.
-
+- Le jeu conserve le retournement de carte : il sert la révélation de la correction. Les transitions entre pages restent discrètes.
+- `prefers-reduced-motion` est respecté.
+- Les états de réponse ne reposent pas sur la couleur seule : libellé, icône et progression les rendent aussi compréhensibles.
 
 ## Tests
 
 ```sh
-node tests/regles.test.js
+npm test
 ```
 
-Le script quitte avec le code 1 si un test échoue.
+Chaque script quitte avec le code 1 si un test échoue.
 
 ## Installation sur Android et iPhone (PWA)
 

@@ -16,20 +16,14 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="preload" href="fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="questions.js" as="script">
+  <link rel="preload" href="app.js" as="script">
 </head>
 <body>
   <!-- Logo Amoursan : symbole A-ruban issu de la maquette de référence fournie. -->
-  <main id="app"></main>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js"></script>
-  <script src="supabase-config.js"></script>
-  <script src="questions.js"></script>
-  <script src="app.js"></script>
-  <script>
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Service worker indisponible :', error));
-      });
-    }
-  </script>
+  <main id="app"><p class="muted" style="text-align:center;margin-top:30vh" role="status">Chargement…</p></main>
+  <noscript><p style="text-align:center;margin:2rem">Amoursan’s Quiz a besoin de JavaScript pour fonctionner.</p></noscript>
+  <script src="boot.js"></script>
+  <script src="register-sw.js" defer></script>
 </body>
 </html>

@@ -298,9 +298,10 @@ function pdfRowsToTableText(rows,pageWidth){
 // La bibliothèque et son worker sont épinglés à la même version.
 
 async function readPdfText(file){
- const version='4.10.38',base=`https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/`;
- let pdfjs;
- try{pdfjs=await import(base+'pdf.mjs')}catch(_){throw new Error('Impossible de charger le lecteur PDF. Vérifie ta connexion Internet puis réessaie.')}
+ const version='4.10.38',bases=[new URL('vendor/pdfjs/',location.href).href,`https://cdn.jsdelivr.net/npm/pdfjs-dist@${version}/build/`];
+ let pdfjs,base;
+ for(const b of bases){try{pdfjs=await import(b+'pdf.mjs');base=b;break}catch(_){}}
+ if(!pdfjs)throw new Error('Impossible de charger le lecteur PDF. Vérifie ta connexion Internet puis réessaie.');
  pdfjs.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
  const data=new Uint8Array(await file.arrayBuffer());
  const doc=await pdfjs.getDocument({data}).promise;
@@ -349,6 +350,47 @@ let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='', au
 /* Mode de l'écran de compte : signin | signup | forgot | recovery. Le lien de réinitialisation arrive avec type=recovery dans l'adresse ; on le lit avant que Supabase ne la nettoie. */
 let authMode=/(^|[#&?])type=recovery\b/.test(location.hash+location.search)?'recovery':'signin';
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
+/*SYNCCORE*/
+/* Traduit les erreurs Supabase (en anglais) en messages français compréhensibles. */
+const authErrorText=(e,fallback)=>{
+ const m=String(e?.message||'').toLowerCase(),c=String(e?.code||'').toLowerCase();
+ const map=[
+  [/invalid login credentials|invalid_credentials/,'E-mail ou mot de passe incorrect.'],
+  [/email not confirmed|email_not_confirmed/,'Adresse e-mail pas encore confirmée : clique sur le lien reçu par e-mail.'],
+  [/already registered|already been registered|user_already_exists|email_exists/,'Un compte existe déjà avec cette adresse e-mail.'],
+  [/rate limit|too many requests|over_email_send_rate_limit|over_request_rate_limit|for security purposes/,'Trop de tentatives. Patiente quelques minutes puis réessaie.'],
+  [/same password|different from the old password|same_password/,'Le nouveau mot de passe doit être différent de l’ancien.'],
+  [/password should be|weak_password|known to be weak|pwned/,'Mot de passe trop faible : choisis-en un plus long ou moins courant.'],
+  [/captcha/,'La vérification anti-robot a échoué. Réessaie.'],
+  [/signups? not allowed|signup_disabled/,'Les inscriptions sont fermées pour le moment.'],
+  [/invalid email|unable to validate email|email_address_invalid/,'Adresse e-mail invalide.'],
+  [/failed to fetch|networkerror|network request failed|load failed/,'Connexion impossible. Vérifie ta connexion Internet.'],
+  [/session|jwt|refresh token/,'Ta session a expiré. Reconnecte-toi.']
+ ];
+ for(const [re,t] of map)if(re.test(m)||re.test(c))return t;
+ return fallback||'Une erreur est survenue. Réessaie plus tard.';
+};
+/* Pierres tombales : une liste supprimée sur un appareil ne doit pas revenir depuis le cloud à la synchro suivante. */
+const TOMB_TTL=90*864e5;
+const pruneTomb=(t,now=Date.now())=>{const o={};for(const [k,v] of Object.entries(t||{}))if(Number.isFinite(Number(v))&&now-Number(v)<TOMB_TTL)o[k]=Number(v);return o};
+/* Fusion pure (sans réseau ni IndexedDB) des données locales et du cloud. */
+function mergeAccountData({cloud={},remoteProgress=null,localImports=[],localReview=[],localStats={},localPrefs={},localTomb={}},now=Date.now()){
+ const tomb=pruneTomb(cloud.tombstones?.imports,now);
+ for(const [k,v] of Object.entries(localTomb?.imports||{}))tomb[k]=Math.max(Number(tomb[k]||0),Number(v)||0);
+ const tombKept=pruneTomb(tomb,now);
+ const dead=x=>tombKept[x.id]!==undefined&&Number(tombKept[x.id])>Number(x.restoredAt||0);
+ const imports=new Map();
+ for(const x of [...(cloud.imports||[]),...localImports])if(x?.id&&!dead(x))imports.set(x.id,x);
+ const review=new Map();
+ for(const x of [...(cloud.review||[]),...localReview])if(x?.key){const old=review.get(x.key);if(!old||Number(x.due||0)>=Number(old.due||0)||Number(x.lapses||0)>Number(old.lapses||0))review.set(x.key,x)}
+ const remoteStats=cloud.stats||{};
+ const stats={xp:Math.max(Number(localStats.xp||0),Number(remoteStats.xp||0),Number(remoteProgress?.xp||0)),best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress?.best_streak||0))};
+ const prefs=(cloud.prefs&&Number(cloud.prefs.updated||0)>Number(localPrefs.updated||0))||(cloud.prefs&&!localPrefs.updated&&!cloud.prefs.updated)?cloud.prefs:localPrefs;
+ const tombstones={imports:tombKept};
+ return {snapshot:{version:1,stats,prefs,imports:[...imports.values()],review:[...review.values()],tombstones},stats,prefs,tomb:tombstones};
+}
+/*ENDSYNCCORE*/
+let TOMB={imports:{}};
 /* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
 const DBNAME='herbier';
 const COUNTS=BASE.reduce((o,x)=>(o[x[0]]=(o[x[0]]||0)+1,o),{});
@@ -378,14 +420,9 @@ async function syncAccountData(){
   ]);
   for(const r of [remoteSettings,remoteProgress,remoteSessions])if(r.error)throw r.error;
   const cloud=remoteSettings.data?.settings||{};
-  const mergedImports=new Map();
-  for(const x of [...(cloud.imports||[]),...localImports])if(x?.id)mergedImports.set(x.id,x);
-  const mergedReview=new Map();
-  for(const x of [...(cloud.review||[]),...localReview])if(x?.key){const old=mergedReview.get(x.key);if(!old||Number(x.due||0)>=Number(old.due||0)||Number(x.lapses||0)>Number(old.lapses||0))mergedReview.set(x.key,x)}
-  const remoteStats=cloud.stats||{};
-  const mergedStats={xp:Math.max(Number(localStats.xp||0),Number(remoteStats.xp||0),Number(remoteProgress.data?.xp||0)),best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress.data?.best_streak||0))};
-  const mergedPrefs=(cloud.prefs&&Number(cloud.prefs.updated||0)>Number(localPrefs.updated||0))||(cloud.prefs&&!localPrefs.updated&&!cloud.prefs.updated)?cloud.prefs:localPrefs;
-  const snapshot={version:1,stats:mergedStats,prefs:mergedPrefs,imports:[...mergedImports.values()],review:[...mergedReview.values()]};
+  const localTomb=settingsRows.find(x=>x.key==='tombstones')?.value||TOMB;
+  const merged=mergeAccountData({cloud,remoteProgress:remoteProgress.data,localImports,localReview,localStats,localPrefs,localTomb});
+  const {snapshot,stats:mergedStats,prefs:mergedPrefs}=merged;
   const {error:settingsError}=await supabaseClient.from('user_settings').upsert({user_id:userId,settings:snapshot,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   if(settingsError)throw settingsError;
   const {error:progressError}=await supabaseClient.from('user_progress').upsert({user_id:userId,xp:mergedStats.xp,level:levelInfo(mergedStats.xp).L+1,best_streak:mergedStats.best,updated_at:new Date().toISOString()},{onConflict:'user_id'});
@@ -397,9 +434,11 @@ async function syncAccountData(){
    const rows=mergedSessions.map(x=>({user_id:userId,client_id:String(x.id),played_at:new Date(Number(x.date)||Date.now()).toISOString(),score:Number(x.score||0),points:Number(x.points||0),best_streak:Number(x.streak||0),misses:x.misses||[],source:'practice'}));
    const {error}=await supabaseClient.from('user_sessions').upsert(rows,{onConflict:'user_id,client_id'});if(error)throw error;
   }
+  const keepIds=new Set(snapshot.imports.map(x=>x.id));
+  for(const x of localImports)if(!keepIds.has(x.id))await del('imports',x.id);
   for(const x of snapshot.imports)await put('imports',x);
   for(const x of snapshot.review)await put('review',x);
-  await put('settings',{key:'stats',value:mergedStats});await put('settings',{key:'prefs',value:mergedPrefs});
+  await put('settings',{key:'stats',value:mergedStats});await put('settings',{key:'prefs',value:mergedPrefs});await put('settings',{key:'tombstones',value:merged.tomb});TOMB=merged.tomb;
   IM=await all('imports');REVIEW=await all('review');SESS=mergedSessions.slice(0,30);ST=mergedStats;
   S.tomes=new Set(mergedPrefs.tomes||[]);S.ext=new Set((mergedPrefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=mergedPrefs.n||20;S.chrono=mergedPrefs.chrono??30;
   try{await loadProfile()}catch(e){console.warn('Profil public indisponible :',e)}
@@ -720,7 +759,8 @@ function homeMenu(){
   ['Classement','Les meilleurs joueurs',leaderboardView,'#C98A12'],
   ['Gérer les listes','Tes listes importées',manageLists,'#172A79'],
   ['Historique','Tes parties passées',historyView,'#1B9EAA'],
-  ['Sauvegarde','Exporter ou restaurer',backupView,'#F27658']
+  ['Sauvegarde','Exporter ou restaurer',backupView,'#F27658'],
+  ['Confidentialité','Données et droits',privacyView,'#172A79']
  ];
  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
  overlay.innerHTML=`<section class="aq-dialog aq-menu" role="dialog" aria-modal="true" aria-labelledby="aq-menu-title"><h2 id="aq-menu-title">Menu</h2><div class="aq-menu-list">${items.map((x,i)=>`<button type="button" class="aq-menu-item" data-i="${i}" style="--dot:${x[3]}"><i></i><span><b>${esc(x[0])}</b><small>${esc(x[1])}</small></span></button>`).join('')}</div><div class="aq-dialog-actions"><button type="button" class="btn ghost" data-close="1">Fermer</button></div></section>`;
@@ -732,6 +772,17 @@ function homeMenu(){
  overlay.querySelector('.aq-menu-item')?.focus();
 }
 
+/* ----- Confidentialité ----- */
+function privacyView(){
+ app.dataset.view='privacy';
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Confidentialité</h1>
+ <section class="item"><h2>Sans compte</h2><p class="muted">Tout reste dans ton navigateur (IndexedDB) : progression, révisions, historique et listes importées. Rien n’est envoyé à un serveur, et tes fichiers importés ne quittent pas ton appareil.</p></section>
+ <section class="item"><h2>Avec un compte</h2><p class="muted">Sont stockés chez Supabase : ton adresse e-mail et ton mot de passe (chiffré, jamais lisible), ton pseudo et ton avatar, ta progression, ton historique de parties, tes réglages et tes listes importées (pour les retrouver sur tes autres appareils).</p><p class="muted">Sont visibles par tous les joueurs : ton pseudo, ton avatar, ton niveau et tes points (classement), ainsi que les listes que tu choisis de publier. Ton e-mail n’est jamais affiché.</p></section>
+ <section class="item"><h2>Qui voit quoi</h2><p class="muted">Le site est hébergé par Vercel, les données de compte par Supabase, et certaines bibliothèques sont chargées depuis jsDelivr (ton adresse IP est alors visible de ces services, comme pour tout site web). Aucun traceur publicitaire ni outil de mesure d’audience n’est utilisé.</p></section>
+ <section class="item"><h2>Tes droits</h2><p class="muted">Tu peux à tout moment modifier ton pseudo et ton avatar (Mon compte), exporter tes données (Sauvegarde) et supprimer définitivement ton compte et ses données synchronisées (Mon compte → Supprimer). Les données sont conservées tant que ton compte existe. Pour toute autre demande (accès, rectification, effacement), écris à <b>[À COMPLÉTER : ton adresse de contact]</b>.</p></section>
+ <section class="item"><h2>Éditeur</h2><p class="muted">Amoursan’s Quiz — <b>[À COMPLÉTER : nom ou pseudo de l’éditeur, contact]</b>.</p></section>`;
+ $('#back').onclick=()=>go(home);
+}
 /* ----- Compte Supabase : connexion, inscription, mot de passe oublié ----- */
 function rateOf(a){const g=a.reduce((n,x)=>n+(x.score||0),0),t=a.reduce((n,x)=>n+(x.score||0)+((x.misses||[]).length),0);return t?g/t*100:null}
 function profHead(email){
@@ -773,7 +824,7 @@ function authView(){
  const bodies={
   account:profileBody(email),
   signin:`<p class="muted">Connecte-toi pour retrouver ta progression sur tous tes appareils. Tu peux aussi continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','current-password','Ton mot de passe')}<div class="auth-forgot"><button type="button" class="link-btn" id="to-forgot">Mot de passe oublié ?</button></div><button class="btn auth-main" id="auth-submit">Se connecter</button><p class="auth-switch">Pas encore de compte ? <button type="button" class="link-btn" id="to-signup">Créer un compte</button></p>`,
-  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${pseudoField}${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
+  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${pseudoField}${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><p class="muted">En créant un compte, tu confirmes avoir lu la <button type="button" class="link-btn" id="to-privacy">politique de confidentialité</button>.</p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
   forgot:`<p class="muted">Indique l’adresse e-mail de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.</p>${emailField}<button class="btn auth-main" id="auth-submit">Envoyer le lien</button><p class="auth-switch"><button type="button" class="link-btn" id="to-signin">Retour à la connexion</button></p>`,
   recovery:`<p class="muted">Choisis ton nouveau mot de passe, puis confirme-le.</p>${pwField('auth-password','Nouveau mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Enregistrer le mot de passe</button>`
  };
@@ -785,6 +836,7 @@ function authView(){
  $('#back').onclick=()=>{if(authMode!=='recovery')authMode='signin';authMessage='';go(home)};
  const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
  const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authPseudoDraft=$('#auth-pseudo')?.value.trim()||authPseudoDraft;authMode=m;authMessage='';authView()};
+ if($('#to-privacy'))$('#to-privacy').onclick=()=>go(privacyView);
  if($('#to-signup'))$('#to-signup').onclick=switchTo('signup');
  if($('#to-signin'))$('#to-signin').onclick=switchTo('signin');
  if($('#to-forgot'))$('#to-forgot').onclick=switchTo('forgot');
@@ -804,22 +856,22 @@ function authView(){
   loadProfile().then(()=>{if(app.dataset.view==='account')refreshHead()}).catch(()=>{if(app.dataset.view==='account')refreshHead()});
   if($('#prof-review'))$('#prof-review').onclick=()=>go(()=>reviewStart());
   $('#prof-lb').onclick=()=>go(leaderboardView);
-  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};
+  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+authErrorText(error,error.message));authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};
   $('#delacc').onclick=async()=>{
    if(!await uiDialog({title:'Supprimer ton compte ?',message:'Ton compte, ton pseudo, ta place au classement et les données synchronisées (progression, historique, listes publiées) seront effacés définitivement. Les données déjà présentes sur cet appareil restent en local.',confirmText:'Supprimer définitivement',danger:true}))return;
    msg('Suppression du compte…');
    const {error}=await supabaseClient.rpc('delete_my_account');
-   if(error)return msg('Suppression impossible : '+(error.message||'réessaie plus tard.'));
+   if(error)return msg('Suppression impossible : '+authErrorText(error,error.message||'réessaie plus tard.'));
    try{await supabaseClient.auth.signOut({scope:'local'})}catch(_){}
    authSession=null;PROFILE=null;authMode='signin';authMessage='Ton compte a été supprimé.';go(home);
   };
   return;
  }
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
- if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
- else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:AVATAR_DEFAULT}}});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
- else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+error.message);msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
- else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+error.message);try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
+ if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+authErrorText(error,error.message));authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
+ else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:AVATAR_DEFAULT}}});if(error)return msg('Inscription impossible : '+authErrorText(error,error.message));if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
+ else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+authErrorText(error,error.message));msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
+ else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+authErrorText(error,error.message));try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
 }
 
 /* ----- Partie ----- */
@@ -1106,7 +1158,7 @@ function manageLists(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1><p class="muted" id="pubmsg" role="status" aria-live="polite">${esc(pubMessage)}</p>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button>${pubBtn(x)}<button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div>${x.pubId?'<p class="muted">Publiée dans la communauté.</p>':''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pub||b.dataset.unpub){b.disabled=true;await publishToggle(b.dataset.pub||b.dataset.unpub,!!b.dataset.pub);IM=await all('imports');manageLists();return}const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
   if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
-  if(b.dataset.delete&&await uiDialog({title:'Supprimer cette liste ?',message:x.pubId?'Cette liste sera supprimée de tes listes et retirée de la communauté. Cette action est définitive.':'Cette liste sera définitivement supprimée de tes listes.',confirmText:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
+  if(b.dataset.delete&&await uiDialog({title:'Supprimer cette liste ?',message:x.pubId?'Cette liste sera supprimée de tes listes et retirée de la communauté. Cette action est définitive.':'Cette liste sera définitivement supprimée de tes listes.',confirmText:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}TOMB.imports[x.id]=Date.now();await put('settings',{key:'tombstones',value:TOMB});await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
   if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
@@ -1121,7 +1173,8 @@ function validateBackup(f){
  for(const x of d.review)if(!isObj(x)||!isStr(x.key)||!isStr(x.q)||!isStr(x.a)||!isNum(x.due))throw new Error('Sauvegarde invalide : une fiche de révision est corrompue.');
  for(const x of d.sessions)if(!isObj(x)||!isNum(x.id)||!isNum(x.date)||!isNum(x.score)||!isNum(x.points)||!isNum(x.streak)||!Array.isArray(x.misses))throw new Error('Sauvegarde invalide : une session est corrompue.');
  const st=d.settings.find(x=>x&&x.key==='stats'),pr=d.settings.find(x=>x&&x.key==='prefs');
- if(d.settings.some(x=>!isObj(x)||!['stats','prefs'].includes(x.key)))throw new Error('Sauvegarde invalide : réglages inconnus.');
+ if(d.settings.some(x=>!isObj(x)||!['stats','prefs','tombstones'].includes(x.key)))throw new Error('Sauvegarde invalide : réglages inconnus.');
+ const tb=d.settings.find(x=>x&&x.key==='tombstones');if(tb&&(!isObj(tb.value)||(tb.value.imports!==undefined&&!isObj(tb.value.imports))))throw new Error('Sauvegarde invalide : suppressions corrompues.');
  if(st&&(!isObj(st.value)||(st.value.xp!==undefined&&(!isNum(st.value.xp)||st.value.xp<0))||(st.value.best!==undefined&&!isNum(st.value.best))))throw new Error('Sauvegarde invalide : points corrompus.');
  if(pr&&!isObj(pr.value))throw new Error('Sauvegarde invalide : préférences corrompues.');
  return d;
@@ -1153,7 +1206,7 @@ function backupView(){
   let d;try{d=validateBackup(JSON.parse(await file.text()))}catch(err){return msg(err instanceof SyntaxError?'Fichier illisible (JSON invalide).':err.message)}
   const st=d.settings.find(x=>x.key==='stats');
   if(!await uiDialog({title:'Remplacer la progression ?',message:`Le fichier contient ${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision et ${fmt(d.imports.length)} liste(s). Ta progression actuelle sera remplacée.`,confirmText:'Remplacer',danger:true}))return;
-  try{await restoreBackup(d);msg('Sauvegarde restaurée. Rechargement…');setTimeout(()=>location.reload(),600)}catch(err){msg('Échec de la restauration, rien n’a été modifié : '+(err.message||err))}
+  try{const stamp=Date.now();d.imports.forEach(x=>{x.restoredAt=stamp});await restoreBackup(d);msg('Sauvegarde restaurée. Rechargement…');setTimeout(()=>location.reload(),600)}catch(err){msg('Échec de la restauration, rien n’a été modifié : '+(err.message||err))}
  };
 }
 function historyView(){
@@ -1168,7 +1221,7 @@ function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return 
 async function migrateLegacyData(){
  try{if(!localStorage.getItem('herbier-imports'))return;try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports')}catch(e){}
 }
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}TOMB=(await all('settings')).find(x=>x.key==='tombstones')?.value||{imports:{}};if(!TOMB.imports)TOMB.imports={};REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 /* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
    Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
 function syncLabel(){

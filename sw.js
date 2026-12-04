@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v35';
+const CACHE_NAME = 'amoursan-quiz-v36';
 /* Bibliothèques externes épinglées (jsDelivr) : mises en cache à la première utilisation pour rester disponibles hors connexion. */
 const CDN_CACHE = 'amoursan-cdn-v1';
 const CDN_FILES = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js'];
@@ -10,6 +10,8 @@ const APP_FILES = [
   './questions.js',
   './app.js',
   './supabase-config.js',
+  './boot.js',
+  './register-sw.js',
   './manifest.webmanifest',
   './assets-amoursan-logo.png',
   './assets/amoursan-quiz-world.webp',
@@ -20,10 +22,18 @@ const APP_FILES = [
   './fonts/dm-sans-latin-ext.woff2',
   './vendor/mammoth.browser.min.js'
 ];
+/* Copies locales facultatives (créées par scripts/vendor-libs.js) : leur absence ne doit pas bloquer l'installation. */
+const OPTIONAL_FILES = [
+  './vendor/supabase.js',
+  './vendor/pdfjs/pdf.mjs',
+  './vendor/pdfjs/pdf.worker.min.mjs'
+];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    await (await caches.open(CACHE_NAME)).addAll(APP_FILES);
+    const app = await caches.open(CACHE_NAME);
+    await app.addAll(APP_FILES);
+    await Promise.allSettled(OPTIONAL_FILES.map(u => app.add(u)));
     const cdn = await caches.open(CDN_CACHE);
     await Promise.allSettled(CDN_FILES.map(u => cdn.add(u)));
   })());
@@ -75,18 +85,16 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  /* Stale-while-revalidate : réponse immédiate depuis le cache, mise à jour en arrière-plan.
+     Plus besoin de changer CACHE_NAME à chaque publication : la version suivante est prête au prochain lancement. */
   event.respondWith((async () => {
-    const cached = await caches.match(request);
-    if (cached) return cached;
-    try {
-      const response = await fetch(request);
-      if (response.ok) {
-        const cache = await caches.open(CACHE_NAME);
-        cache.put(request, response.clone());
-      }
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
+    const network = fetch(request).then(response => {
+      if (response.ok) cache.put(request, response.clone());
       return response;
-    } catch (_) {
-      return cached || Response.error();
-    }
+    }).catch(() => null);
+    if (cached) { event.waitUntil(network); return cached; }
+    return (await network) || Response.error();
   })());
 });

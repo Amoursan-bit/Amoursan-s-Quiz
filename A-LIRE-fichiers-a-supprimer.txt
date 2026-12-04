@@ -1,0 +1,6 @@
+Fichiers à SUPPRIMER du dépôt GitHub (s'ils existent) :
+- Amoursan-Quiz-logo-integre.zip
+- LISEZ-MOI.txt
+- tests/fixtures/pbc-8-pages-2-6.json.
+
+Les autres fichiers de ce zip sont à ajouter / remplacer, en gardant les mêmes dossiers.
