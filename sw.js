@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v37';
+const CACHE_NAME = 'amoursan-quiz-v38';
 /* Bibliothèques externes épinglées (jsDelivr) : mises en cache à la première utilisation pour rester disponibles hors connexion. */
 const CDN_CACHE = 'amoursan-cdn-v1';
 const CDN_FILES = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js'];
@@ -68,18 +68,18 @@ self.addEventListener('fetch', event => {
   }
   if (url.origin !== self.location.origin) return;
 
+  /* Page d'accueil : réponse immédiate depuis le cache (le réseau lent ne retarde plus le lancement), mise à jour en arrière-plan.
+     La nouvelle version de index.html s'affiche au lancement suivant, comme les autres fichiers. */
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
-      try {
-        const response = await fetch(request);
-        if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put('./index.html', response.clone());
-        }
+      const cache = await caches.open(CACHE_NAME);
+      const cached = (await cache.match(request)) || (await cache.match('./index.html'));
+      const network = fetch(request).then(response => {
+        if (response.ok) cache.put('./index.html', response.clone());
         return response;
-      } catch (_) {
-        return (await caches.match(request)) || (await caches.match('./index.html'));
-      }
+      }).catch(() => null);
+      if (cached) { event.waitUntil(network); return cached; }
+      return (await network) || Response.error();
     })());
     return;
   }

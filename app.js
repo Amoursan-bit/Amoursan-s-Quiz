@@ -434,6 +434,7 @@ async function syncAccountData(){
    const rows=mergedSessions.map(x=>({user_id:userId,client_id:String(x.id),played_at:new Date(Number(x.date)||Date.now()).toISOString(),score:Number(x.score||0),points:Number(x.points||0),best_streak:Number(x.streak||0),misses:x.misses||[],source:'practice'}));
    const {error}=await supabaseClient.from('user_sessions').upsert(rows,{onConflict:'user_id,client_id'});if(error)throw error;
   }
+  if(syncAgain)return {ok:true,count:mergedSessions.length,deferred:true};/* données locales modifiées pendant la synchro : on ne les écrase pas, une nouvelle synchro suit */
   const keepIds=new Set(snapshot.imports.map(x=>x.id));
   for(const x of localImports)if(!keepIds.has(x.id))await del('imports',x.id);
   for(const x of snapshot.imports)await put('imports',x);
@@ -714,6 +715,28 @@ function homeScene(){
 /* ----- Accueil ----- */
 /* Bouton profil de l'accueil : avatar choisi par le joueur ; l'initiale ne sert que le temps que le profil se charge. */
 const profileBtnInner=()=>PROFILE?avatarHTML(PROFILE.avatar,PROFILE.pseudo):`<b>${esc(initialOf(authSession?.user?.email))}</b>`;
+/* ----- Accueil : aperçu du classement de la semaine (une ligne toujours présente, pour que la page ne saute pas) ----- */
+let HOMELB=null,homeLbBusy=false;
+const ordinal=n=>Number(n)===1?'1er':Number(n)+'e';
+function homeLbInner(rows){
+ const sorted=rows?[...rows].sort((a,b)=>Number(a.rank)-Number(b.rank)):null,faces=sorted?sorted.slice(0,3):[];
+ let txt;
+ if(!sorted)txt=(!supabaseClient||!navigator.onLine)?'Disponible avec Internet':'Chargement…';
+ else if(!sorted.length)txt='Personne pour l’instant : sois le premier !';
+ else{const me=authSession?.user?.id,top=sorted[0],mine=me?sorted.find(r=>r.user_id===me):null;
+  txt=mine&&top.user_id===me?'Tu es en tête ! '+fmt(top.points)+' pts':esc(top.pseudo)+' en tête · '+fmt(top.points)+' pts'+(mine?' · Toi : '+ordinal(mine.rank):'')}
+ return `<span class="hl-faces" aria-hidden="true">${[0,1,2].map(i=>faces[i]?avatarHTML(faces[i].avatar,faces[i].pseudo):'<i class="hl-ph"></i>').join('')}</span><span class="hl-txt"><b>Classement de la semaine</b><small>${txt}</small></span><span class="hl-go" aria-hidden="true">›</span>`;
+}
+function homeLbRow(){return `<button type="button" class="tile hl-row" id="hl-open">${homeLbInner(HOMELB?HOMELB.rows:null)}</button>`}
+async function homeLbRefresh(){
+ if(homeLbBusy||!supabaseClient||!navigator.onLine)return;
+ if(HOMELB&&Date.now()-HOMELB.at<120000)return;
+ homeLbBusy=true;
+ try{const rows=await leaderboardLoad('week');HOMELB={at:Date.now(),rows};const b=app.dataset.view==='home'&&$('#hl-open');if(b)b.innerHTML=homeLbInner(rows)}
+ catch(e){console.warn('Aperçu du classement indisponible :',e);const t=app.dataset.view==='home'&&!HOMELB&&$('#hl-open small');if(t)t.textContent='Touche pour ouvrir le classement'}
+ finally{homeLbBusy=false}
+}
+
 function home(){
  const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,{L,into,need}=levelInfo(xp);
  app.dataset.view='home';
@@ -732,6 +755,7 @@ function home(){
   </dl>
  </section>
  <section class="setup">
+  ${homeLbRow()}
   <div>
    <h2>Sources</h2>
    <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
@@ -750,8 +774,9 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart())}
+  else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart());else if(b.id==='hl-open')go(leaderboardView)}
  if(authSession&&!PROFILE)loadProfile().then(()=>{const b=app.dataset.view==='home'&&$('#account');if(b&&PROFILE)b.innerHTML=profileBtnInner()}).catch(()=>{});
+ homeLbRefresh();
 }
 
 /* ----- Menu de l'accueil : les outils secondaires, rangés derrière le bouton en haut à gauche ----- */
@@ -1121,6 +1146,30 @@ function communityView(){
  load();
 }
 
+/* Signalement d'un pseudo (classement et fiche joueur). */
+async function reportPseudo(userId,name){
+ if(!await uiDialog({title:'Signaler ce pseudo ?',message:'Le pseudo « '+name+' » sera transmis pour vérification (inapproprié, injurieux ou usurpation).',confirmText:'Signaler',danger:true}))return;
+ const {error}=await supabaseClient.rpc('report_profile',{p_user_id:userId,p_reason:'pseudo'});
+ await uiDialog({title:error?'Signalement impossible':'Merci',message:error?'Réessaie plus tard.':'Le pseudo a été signalé.',kind:'alert'});
+}
+/* Fiche d'un joueur du classement : uniquement ce que le classement expose déjà (pseudo, avatar, rang, points). */
+function playerCard(r,period){
+ if(!r)return;
+ const L=levelInfo(r.xp).L,tier=tierOf(L),mine=r.user_id===authSession?.user?.id;
+ const stats=[[ordinal(r.rank),'Rang'],[fmt(r.points),period==='week'?'Cette semaine':'Points']];
+ if(period==='week')stats.push([fmt(r.xp),'Total']);
+ const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
+ overlay.innerHTML=`<section class="aq-dialog aq-player" role="dialog" aria-modal="true" aria-labelledby="pl-name">${avatarHTML(r.avatar,r.pseudo,'lg')}<h2 id="pl-name">${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</h2><p class="pl-sub">Niveau ${L} · ${esc(tier.name)}</p><div class="pl-stats">${stats.map(x=>`<div><b>${x[0]}</b><small>${esc(x[1])}</small></div>`).join('')}</div><div class="aq-dialog-actions">${authSession&&!mine?'<button type="button" class="btn ghost" data-r="report">Signaler le pseudo</button>':''}<button type="button" class="btn" data-r="close">Fermer</button></div></section>`;
+ document.body.appendChild(overlay);
+ const close=()=>{document.removeEventListener('keydown',key);overlay.classList.add('closing');setTimeout(()=>overlay.remove(),140)};
+ const key=e=>{if(e.key==='Escape')close()};document.addEventListener('keydown',key);
+ overlay.addEventListener('click',async e=>{const b=e.target.closest('[data-r]');
+  if(!b){if(e.target===overlay)close();return}
+  if(b.dataset.r==='close')return close();
+  if(b.dataset.r==='report'){close();await reportPseudo(r.user_id,r.pseudo)}});
+ const first=overlay.querySelector('[data-r="close"]');if(first)first.focus();
+}
+
 /* ----- Classement : semaine (remise à zéro le lundi) ou depuis le début ----- */
 let lbState={period:'week'};
 async function leaderboardLoad(period){
@@ -1140,18 +1189,16 @@ function leaderboardView(){
   const list=$('#lblist'),foot=$('#lbfoot');if(!list)return;
   if(rows===null){list.innerHTML='<li class="lb-empty">Chargement…</li>';foot.textContent='';return}
   const me=authSession?.user?.id;
-  list.innerHTML=rows.length?rows.map(r=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span>${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span>${authSession&&!mine?`<button type="button" class="lb-report" data-report="${esc(r.user_id)}" data-name="${esc(r.pseudo)}" aria-label="Signaler le pseudo ${esc(r.pseudo)}" title="Signaler ce pseudo">⚑</button>`:''}</li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
+  list.innerHTML=rows.length?rows.map((r,ix)=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span><button type="button" class="lb-open" data-pf="${ix}" aria-label="Voir le profil de ${esc(r.pseudo)}">${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span></button>${authSession&&!mine?`<button type="button" class="lb-report" data-report="${esc(r.user_id)}" data-name="${esc(r.pseudo)}" aria-label="Signaler le pseudo ${esc(r.pseudo)}" title="Signaler ce pseudo">⚑</button>`:''}</li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
   const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':'';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
  const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
  $('#back').onclick=()=>go(home);
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView();return}
-  if(b.dataset.report){
-   if(!await uiDialog({title:'Signaler ce pseudo ?',message:'Le pseudo « '+b.dataset.name+' » sera transmis pour vérification (inapproprié, injurieux ou usurpation).',confirmText:'Signaler',danger:true}))return;
-   const {error}=await supabaseClient.rpc('report_profile',{p_user_id:b.dataset.report,p_reason:'pseudo'});
-   await uiDialog({title:error?'Signalement impossible':'Merci',message:error?'Réessaie plus tard.':'Le pseudo a été signalé.',kind:'alert'});
-  }};
+  if(b.dataset.pf!==undefined){playerCard(rows[+b.dataset.pf],st.period);return}
+  if(b.dataset.report)await reportPseudo(b.dataset.report,b.dataset.name);
+ };
  if(authSession&&!PROFILE)loadProfile().then(draw).catch(()=>{});
  load();
 }
@@ -1224,13 +1271,20 @@ function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return 
 async function migrateLegacyData(){
  try{if(!localStorage.getItem('herbier-imports'))return;try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports')}catch(e){}
 }
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}TOMB=(await all('settings')).find(x=>x.key==='tombstones')?.value||{imports:{}};if(!TOMB.imports)TOMB.imports={};REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;HOMELB=null;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}TOMB=(await all('settings')).find(x=>x.key==='tombstones')?.value||{imports:{}};if(!TOMB.imports)TOMB.imports={};REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);authMode==='recovery'?authView():home();if(authSession)startupSync()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 /* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
    Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
 function syncLabel(){
  if(!navigator.onLine)return 'Hors connexion : synchronisation dès le retour d’Internet';
  if(lastSyncAt)return 'Synchronisé à '+new Date(lastSyncAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
  return 'Synchronisation automatique activée';
+}
+/* Synchro du démarrage : l'accueil est déjà affiché avec les données locales, on le redessine seulement si la synchro a changé quelque chose. */
+async function startupSync(){
+ const sig=()=>[ST.xp,ST.best,[...S.tomes].join(),S.n,S.chrono,IM.length,REVIEW.length,PROFILE?.pseudo].join('|');
+ const before=sig(),r=await syncAccountData();
+ if(!r.ok){console.warn('Données conservées localement, synchronisation à relancer.');return}
+ if(app.dataset.view==='home'&&sig()!==before)home();
 }
 async function autoSync(){
  if(!authSession||!navigator.onLine||!supabaseClient||document.hidden)return;
