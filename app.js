@@ -502,7 +502,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="account">${authSession?`Compte : ${esc(authSession.user.email||'Connecté')}`:'Connexion / compte'}</button><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="account">${authSession?`Compte : ${esc(authSession.user.email||'Connecté')}`:'Connexion / compte'}</button><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
@@ -511,7 +511,7 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='account')go(authView);else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
+  else if(b.id==='account')go(authView);else if(b.id==='go')go(start);else if(b.id==='imp')go(importView);else if(b.id==='community')go(communityView);else if(b.id==='manage')go(manageLists);else if(b.id==='history')go(historyView);else if(b.id==='backup')go(backupView);else if(b.id==='review')go(()=>reviewStart())}
 }
 
 /* ----- Compte Supabase : première étape, authentification uniquement ----- */
@@ -682,12 +682,101 @@ function preview(name,items,bad){
 }
 
 /* ----- Listes, historique, révision ----- */
+/* ----- Communauté : parties publiques et signalements ----- */
+let pubMessage='';
+const REPORT_REASONS=[['inappropriate','Inapproprié'],['incorrect_content','Réponses fausses'],['spam','Spam'],['copyright','Droits d’auteur'],['other','Autre']];
+const validPair=i=>Array.isArray(i)&&i.length===2&&typeof i[0]==='string'&&typeof i[1]==='string'&&i[0].length>=1&&i[0].length<=600&&i[1].length>=1&&i[1].length<=300;
+const pubBtn=x=>x.fromPub?'':x.pubId?`<button class="btn ghost sm" data-unpub="${esc(x.id)}">Dépublier</button>`:`<button class="btn ghost sm" data-pub="${esc(x.id)}">Publier</button>`;
+async function publishToggle(id,publish){
+ const x=IM.find(v=>v.id===id);if(!x)return;
+ if(!supabaseClient||!authSession){pubMessage='Connecte-toi à ton compte pour publier une liste.';return}
+ try{
+  if(publish){
+   const title=String(x.name||'').trim();
+   if(title.length<3||title.length>100){pubMessage='Le nom de la liste doit faire entre 3 et 100 caractères. Renomme-la d’abord.';return}
+   if(!x.items.length||x.items.length>500){pubMessage='Une partie publique doit contenir de 1 à 500 fiches.';return}
+   const bad=x.items.filter(i=>!validPair(i)).length;
+   if(bad){pubMessage=bad+' fiche(s) sont vides ou trop longues (question 600 caractères max, réponse 300 max). Corrige-les avant de publier.';return}
+   if(!confirm('Publier « '+title+' » ('+fiches(x.items.length)+') ? Tout le monde pourra la voir et y jouer.'))return;
+   const description=(prompt('Description (facultatif, 300 caractères max)','')||'').trim().slice(0,300);
+   const {data,error}=await supabaseClient.rpc('publish_public_game',{p_title:title,p_description:description,p_items:x.items});
+   if(error)throw error;
+   x.pubId=data;await put('imports',x);pubMessage='Liste publiée dans la communauté.';syncAccountData();
+  }else{
+   const {error}=await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId});
+   if(error)throw error;
+   delete x.pubId;await put('imports',x);pubMessage='Liste retirée des parties publiques.';syncAccountData();
+  }
+ }catch(e){pubMessage='Action impossible : '+(e.message||e)}
+}
+let communityState={q:'',games:null,msg:'',reporting:null};
+async function communityLoad(q){
+ if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
+ let req=supabaseClient.from('public_games').select('id,author_id,title,description,question_count,published_at').eq('status','published').order('published_at',{ascending:false}).limit(50);
+ const t=String(q||'').replace(/[\\%_]/g,' ').trim();
+ if(t)req=req.ilike('title','%'+t+'%');
+ const {data,error}=await req;if(error)throw error;return (data||[]).map(g=>({...g,owner_id:g.author_id,item_count:g.question_count}));
+}
+async function communityItems(id){
+ const game=await supabaseClient.from('public_games').select('title').eq('id',id).eq('status','published').maybeSingle();
+ if(game.error)throw game.error;if(!game.data)throw new Error('Cette partie n’est plus disponible.');
+ const qs=await supabaseClient.from('public_game_questions').select('question,answer').eq('game_id',id).order('position',{ascending:true});
+ if(qs.error)throw qs.error;
+ return {title:game.data.title,items:(qs.data||[]).map(r=>[r.question,r.answer]).filter(validPair)};
+}
+function communityView(){
+ app.dataset.view='community';
+ const st=communityState;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Parties publiques</h1>
+ <section class="item"><div class="field-block" style="margin-top:0"><label class="lbl" for="cq">Rechercher</label><input id="cq" type="search" maxlength="80" value="${esc(st.q)}" placeholder="Titre de la partie"></div>
+ <div class="actions"><button class="btn ghost sm" id="csearch">Rechercher</button></div>
+ <p class="muted" id="cmsg" role="status" aria-live="polite">${esc(st.msg)}</p>${authSession?'':'<p class="muted">Tu peux jouer sans compte. Il faut te connecter pour signaler une partie ou publier la tienne.</p>'}</section>
+ <div id="clist"></div>`;
+ const msg=t=>{st.msg=t;const el=$('#cmsg');if(el)el.textContent=t};
+ const draw=()=>{
+  const el=$('#clist');if(!el)return;
+  if(!st.games){el.innerHTML='<p class="muted" style="margin-top:1rem">Chargement…</p>';return}
+  if(!st.games.length){el.innerHTML='<p class="muted" style="margin-top:1rem">Aucune partie publique trouvée.</p>';return}
+  const mine=g=>!!authSession&&g.owner_id===authSession.user.id,kept=g=>IM.some(x=>x.fromPub===g.id||x.pubId===g.id);
+  el.innerHTML=st.games.map(g=>`<section class="item"><div class="head"><b>${esc(g.title)}</b><span>${fiches(g.item_count)}</span></div>${g.description?`<p class="muted">${esc(g.description)}</p>`:''}
+  <div class="actions"><button class="btn sm" data-play="${esc(g.id)}">Jouer</button><button class="btn ghost sm" data-keep="${esc(g.id)}" ${kept(g)?'disabled':''}>${kept(g)?'Dans tes listes':'Garder'}</button>${mine(g)?'<span class="muted">Ta partie</span>':`<button class="btn ghost sm" data-report="${esc(g.id)}">Signaler</button>`}</div>
+  ${st.reporting===g.id?`<p class="muted">Pourquoi signaler cette partie ?</p><div class="actions">${REPORT_REASONS.map(([k,l])=>`<button class="btn danger sm" data-reason="${k}" data-gid="${esc(g.id)}">${l}</button>`).join('')}<button class="btn ghost sm" data-rcancel="1">Annuler</button></div>`:''}</section>`).join('');
+ };
+ const load=async keep=>{st.games=null;draw();try{st.games=await communityLoad(st.q);if(!keep)msg('')}catch(e){st.games=[];msg('Chargement impossible : '+(e.message||e))}draw()};
+ $('#back').onclick=()=>go(home);
+ $('#cq').onkeydown=e=>{if(e.key==='Enter'){st.q=$('#cq').value.trim();load()}};
+ app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(b.id==='back')return go(home);
+  if(b.id==='csearch'){st.q=$('#cq').value.trim();return load()}
+  if(d.rcancel){st.reporting=null;return draw()}
+  if(d.report){if(!authSession){msg('Connecte-toi pour signaler une partie.');return}st.reporting=d.report;return draw()}
+  if(d.reason){
+   b.disabled=true;
+   const {error}=await supabaseClient.rpc('report_public_game',{p_game_id:d.gid,p_reason:d.reason});
+   st.reporting=null;
+   msg(error?(error.code==='23505'?'Tu as déjà signalé cette partie.':'Signalement impossible : '+(error.message||'réessaie plus tard.')):'Merci, ton signalement a bien été envoyé.');
+   return load(true);
+  }
+  if(d.play||d.keep){
+   b.disabled=true;msg('Chargement de la partie…');
+   try{
+    const g=await communityItems(d.play||d.keep);
+    if(!g.items.length){msg('Cette partie est vide.');b.disabled=false;return}
+    if(d.play){const pool=g.items.map(i=>[i[0],i[1],g.title]);return go(()=>start(pool))}
+    if(!IM.some(x=>x.fromPub===d.keep)){await put('imports',{id:'x'+Date.now(),name:g.title,items:g.items,created:Date.now(),fromPub:d.keep});IM=await all('imports');if(authSession)syncAccountData()}
+    msg('Partie ajoutée à tes listes. Tu la retrouves sur l’accueil.');draw();
+   }catch(err){msg('Action impossible : '+(err.message||err));b.disabled=false}
+  }
+ };
+ load();
+}
+
 function manageLists(){
  app.dataset.view='manage';
- app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button><button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div></section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
- app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1><p class="muted" id="pubmsg" role="status" aria-live="polite">${esc(pubMessage)}</p>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button>${pubBtn(x)}<button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div>${x.pubId?'<p class="muted">Publiée dans la communauté.</p>':''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
+ app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pub||b.dataset.unpub){b.disabled=true;await publishToggle(b.dataset.pub||b.dataset.unpub,!!b.dataset.pub);IM=await all('imports');manageLists();return}const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
   if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
-  if(b.dataset.delete&&confirm('Supprimer cette liste ?')){await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
+  if(b.dataset.delete&&confirm(x.pubId?'Supprimer cette liste ? Elle sera aussi retirée des parties publiques.':'Supprimer cette liste ?')){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
   if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
