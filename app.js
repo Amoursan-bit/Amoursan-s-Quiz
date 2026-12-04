@@ -345,7 +345,7 @@ function uiDialog({title='Confirmation',message='',kind='confirm',value='',place
 }
 
 let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
-let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='';
+let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='', authPseudoDraft='';
 /* Mode de l'écran de compte : signin | signup | forgot | recovery. Le lien de réinitialisation arrive avec type=recovery dans l'adresse ; on le lit avant que Supabase ne la nettoie. */
 let authMode=/(^|[#&?])type=recovery\b/.test(location.hash+location.search)?'recovery':'signin';
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
@@ -402,6 +402,7 @@ async function syncAccountData(){
   await put('settings',{key:'stats',value:mergedStats});await put('settings',{key:'prefs',value:mergedPrefs});
   IM=await all('imports');REVIEW=await all('review');SESS=mergedSessions.slice(0,30);ST=mergedStats;
   S.tomes=new Set(mergedPrefs.tomes||[]);S.ext=new Set((mergedPrefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=mergedPrefs.n||20;S.chrono=mergedPrefs.chrono??30;
+  try{await loadProfile()}catch(e){console.warn('Profil public indisponible :',e)}
   lastSyncAt=Date.now();return {ok:true,count:mergedSessions.length};
  })().catch(error=>{console.warn('Synchronisation Amoursan impossible :',error);return {ok:false,error}}).finally(()=>{syncInFlight=null});
  const first=await syncInFlight;
@@ -466,6 +467,116 @@ const tierOf=L=>{const last=TIERS[TIERS.length-1];if(L>=last.from)return rankTie
 const nextTier=L=>{const last=TIERS[TIERS.length-1];return TIERS.find(x=>x.from>L)||rankTier(Math.floor((L-last.from)/RANK_STEP)+2)};
 const tierChip=(L,cls='')=>{const t=tierOf(L);return `<span class="tier-chip ${cls}" style="--c:${t.color}" title="${esc(t.name)}" role="img" aria-label="Titre : ${esc(t.name)}">${t.icon}${t.rank>1?`<sup class="tier-rank">${toRoman(t.rank)}</sup>`:''}</span>`};
 
+/* ===== Profil public : pseudo + avatar (table public.profiles) =====
+   Les autres joueurs ne voient jamais l'e-mail : seulement le pseudo et l'avatar. */
+const AV_IDS=['graine','pousse','tige','fleur','erudit','sage','genie','maitre'];
+const AVATARS=[
+ ...TIERS.map((t,i)=>({id:AV_IDS[i],label:t.name,color:t.color,icon:t.icon})),
+ {id:'i-teal',label:'Initiale turquoise',color:'#1B9EAA'},{id:'i-navy',label:'Initiale bleu nuit',color:'#172A79'},
+ {id:'i-coral',label:'Initiale corail',color:'#F27658'},{id:'i-gold',label:'Initiale or',color:'#C98A12'}
+];
+const avatarOf=id=>AVATARS.find(a=>a.id===id)||AVATARS[0];
+const initialOf=v=>String(v||'?').trim().charAt(0).toUpperCase()||'?';
+const avatarHTML=(id,pseudo,cls='')=>{const a=avatarOf(id);return `<span class="avatar ${a.icon?'':'ini'} ${cls}" style="--c:${a.color}" aria-hidden="true">${a.icon||`<b>${esc(initialOf(pseudo))}</b>`}</span>`};
+const maskEmail=e=>{const [u='',d='']=String(e||'').split('@');return d?u.charAt(0)+'•'.repeat(Math.max(2,Math.min(u.length-1,8)))+'@'+d:''};
+const cleanPseudo=v=>String(v??'').trim().replace(/\s+/g,' ');
+const PSEUDO_RE=/^[A-Za-z0-9À-ÿ_. -]+$/;
+const PSEUDO_RESERVED=new Set(['admin','administrateur','amoursan','moderateur','modo','support','anonyme']);
+/* Filtre de base (côté appli) : mots à repérer n'importe où dans le pseudo, et mots courts repérés seulement s'ils sont isolés. */
+const BAD_PART=['putain','salope','encule','connard','connasse','merde','hitler','pedophile','fuck','shit','bitch','batard','salaud','violeur'];
+const BAD_WORD=new Set(['nazi','pute','pd','fdp','ntm','con','pedo','tg','cul','bite','zob','nique','niquer','negre']);
+function pseudoError(raw){
+ const p=cleanPseudo(raw);
+ if(p.length<3)return 'Ton pseudo doit contenir au moins 3 caractères.';
+ if(p.length>20)return 'Ton pseudo doit contenir 20 caractères au maximum.';
+ if(!PSEUDO_RE.test(p))return 'Utilise seulement des lettres, chiffres, espaces, points, tirets et _.';
+ const n=p.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),flat=n.replace(/[^a-z0-9]/g,'');
+ if(PSEUDO_RESERVED.has(flat)||/^admin/.test(flat))return 'Ce pseudo est réservé.';
+ if(BAD_PART.some(w=>flat.includes(w))||n.split(/[^a-z0-9]+/).some(t=>BAD_WORD.has(t)))return 'Ce pseudo n’est pas autorisé. Choisis-en un autre.';
+ return '';
+}
+const randomPseudo=()=>'Graine'+(1000+Math.floor(Math.random()*9000));
+const PROFILE_COLS='user_id,pseudo,avatar,show_in_leaderboard';
+let PROFILE=null,profileLoading=null,profileProblem='';
+/* Vrai si le pseudo est libre. Si la fonction SQL n'existe pas encore, la contrainte d'unicité de la base tranchera. */
+async function pseudoFree(p){
+ if(!supabaseClient)return true;
+ const {data,error}=await supabaseClient.rpc('pseudo_available',{p_pseudo:cleanPseudo(p)});
+ return error?true:data!==false;
+}
+/* Charge le profil du compte. S'il n'existe pas encore (compte créé avant cette version, ou inscription avec confirmation par e-mail),
+   il est créé avec le pseudo choisi à l'inscription, sinon avec un pseudo généré (« Graine1234 ») que le joueur peut changer. */
+async function loadProfile(force=false){
+ if(!supabaseClient||!authSession?.user?.id){PROFILE=null;return null}
+ const uid=authSession.user.id;
+ if(PROFILE&&!force&&PROFILE.user_id===uid)return PROFILE;
+ if(profileLoading)return profileLoading;
+ profileLoading=(async()=>{
+  try{
+   const found=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('user_id',uid).maybeSingle();
+   if(found.error)throw found.error;
+   if(found.data){PROFILE=found.data;profileProblem='';return PROFILE}
+   const meta=authSession.user.user_metadata||{};
+   let wanted=cleanPseudo(meta.pseudo);const avatar=AVATARS.some(a=>a.id===meta.avatar)?meta.avatar:'graine';
+   if(!wanted||pseudoError(wanted))wanted=randomPseudo();
+   for(let i=0;i<6;i++){
+    const ins=await supabaseClient.from('profiles').insert({user_id:uid,pseudo:wanted,avatar}).select(PROFILE_COLS).single();
+    if(!ins.error){PROFILE=ins.data;profileProblem='';return PROFILE}
+    if(ins.error.code!=='23505')throw ins.error;
+    const again=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('user_id',uid).maybeSingle();
+    if(again.data){PROFILE=again.data;profileProblem='';return PROFILE}
+    wanted=randomPseudo();
+   }
+   throw new Error('Profil impossible à créer.');
+  }catch(e){profileProblem=e?.message||'indisponible';throw e}
+ })().finally(()=>{profileLoading=null});
+ return profileLoading;
+}
+async function saveProfile(patch){
+ const {data,error}=await supabaseClient.from('profiles').update({...patch,updated_at:new Date().toISOString()}).eq('user_id',authSession.user.id).select(PROFILE_COLS).single();
+ if(error)throw error;PROFILE=data;return data;
+}
+const profileErrorText=e=>e?.code==='23505'?'Ce pseudo est déjà pris.':e?.code==='23514'?'Ce pseudo n’est pas valide.':'Enregistrement impossible : '+(e?.message||'réessaie plus tard.');
+/* Fenêtre « Mon profil public » : pseudo, avatar prédéfini, présence au classement. Résout true si enregistré. */
+function profileEditDialog(){
+ return new Promise(resolve=>{
+  const p=PROFILE||{pseudo:'',avatar:'graine',show_in_leaderboard:true};let avatar=p.avatar;
+  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
+  overlay.innerHTML=`<section class="aq-dialog aq-profile" role="dialog" aria-modal="true" aria-labelledby="pe-title"><h2 id="pe-title">Mon profil public</h2>
+  <p class="muted">Les autres joueurs voient seulement ton pseudo et ton avatar, jamais ton e-mail.</p>
+  <label class="lbl" for="pe-pseudo">Pseudo</label><input id="pe-pseudo" type="text" maxlength="20" autocomplete="nickname" autocapitalize="off" spellcheck="false" value="${esc(p.pseudo)}">
+  <span class="lbl" id="pe-av-l">Avatar</span><div class="av-grid" role="radiogroup" aria-labelledby="pe-av-l">${AVATARS.map(a=>`<button type="button" role="radio" class="av-opt" data-av="${a.id}" aria-checked="${a.id===avatar}" aria-label="${esc(a.label)}">${avatarHTML(a.id,p.pseudo)}</button>`).join('')}</div>
+  <label class="chk"><input type="checkbox" id="pe-lb" ${p.show_in_leaderboard!==false?'checked':''}><span>Apparaître dans le classement</span></label>
+  <p class="pw-hint ko" id="pe-err" role="alert"></p>
+  <div class="aq-dialog-actions"><button type="button" class="btn ghost" data-r="cancel">Annuler</button><button type="button" class="btn primary" data-r="ok" id="pe-ok">Enregistrer</button></div></section>`;
+  document.body.appendChild(overlay);
+  const input=overlay.querySelector('#pe-pseudo'),err=overlay.querySelector('#pe-err'),ok=overlay.querySelector('#pe-ok');
+  const close=v=>{document.removeEventListener('keydown',key);overlay.classList.add('closing');setTimeout(()=>overlay.remove(),140);resolve(v)};
+  const key=e=>{if(e.key==='Escape')close(false)};document.addEventListener('keydown',key);
+  const paintInitials=()=>overlay.querySelectorAll('.avatar.ini b').forEach(b=>b.textContent=initialOf(input.value));
+  input.oninput=()=>{paintInitials();err.textContent=input.value.trim()?pseudoError(input.value):''};
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}};
+  overlay.addEventListener('click',async e=>{
+   const av=e.target.closest('[data-av]');
+   if(av){avatar=av.dataset.av;overlay.querySelectorAll('.av-opt').forEach(b=>b.setAttribute('aria-checked',String(b===av)));return}
+   const b=e.target.closest('[data-r]');
+   if(!b){if(e.target===overlay)close(false);return}
+   if(b.dataset.r==='cancel')return close(false);
+   const pseudo=cleanPseudo(input.value),bad=pseudoError(pseudo);
+   if(bad){err.textContent=bad;input.focus();return}
+   ok.disabled=true;err.textContent='';
+   try{
+    if(!PROFILE)await loadProfile(true);
+    if(pseudo.toLowerCase()!==String(PROFILE.pseudo).toLowerCase()&&!await pseudoFree(pseudo)){err.textContent='Ce pseudo est déjà pris.';ok.disabled=false;return}
+    await saveProfile({pseudo,avatar,show_in_leaderboard:overlay.querySelector('#pe-lb').checked});
+    close(true);
+   }catch(error){err.textContent=profileErrorText(error);ok.disabled=false}
+  });
+  input.focus();input.setSelectionRange(input.value.length,input.value.length);
+ });
+}
+
+
 const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20" pathLength="100"/><circle class="val" cx="24" cy="24" r="20" pathLength="100"/></svg>`;
 
 /* Confettis : rubans courts aux couleurs de la marque, projetés en 3D depuis la carte. */
@@ -518,7 +629,7 @@ function home(){
  app.innerHTML=`
  <section class="hero">
   <button class="menu-access" id="menu" type="button" aria-label="Ouvrir le menu" aria-haspopup="dialog">${ICON.menu}</button>
-  <button class="profile-access${authSession?' on':''}" id="account" type="button" aria-label="${authSession?'Mon profil':'Connexion'}" title="${authSession?'Mon profil':'Connexion'}">${authSession?`<b>${esc((authSession.user?.email||'?').trim().charAt(0).toUpperCase()||'?')}</b>`:ICON.user}</button>
+  <button class="profile-access${authSession?' on':''}" id="account" type="button" aria-label="${authSession?'Mon profil':'Connexion'}" title="${authSession?'Mon profil':'Connexion'}">${authSession?`<b>${esc(initialOf(PROFILE?.pseudo||authSession.user?.email))}</b>`:ICON.user}</button>
   ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
@@ -556,6 +667,7 @@ function homeMenu(){
  const items=[
   ['Importer','Ajouter tes propres questions',importView,'#1B9EAA'],
   ['Communauté','Listes partagées',communityView,'#F27658'],
+  ['Classement','Les meilleurs joueurs',leaderboardView,'#C98A12'],
   ['Gérer les listes','Tes listes importées',manageLists,'#172A79'],
   ['Historique','Tes parties passées',historyView,'#1B9EAA'],
   ['Sauvegarde','Exporter ou restaurer',backupView,'#F27658']
@@ -571,23 +683,32 @@ function homeMenu(){
 }
 
 /* ----- Compte Supabase : connexion, inscription, mot de passe oublié ----- */
+function rateOf(a){const g=a.reduce((n,x)=>n+(x.score||0),0),t=a.reduce((n,x)=>n+(x.score||0)+((x.misses||[]).length),0);return t?g/t*100:null}
+function profHead(email){
+ const since=authSession?.user?.created_at?new Date(authSession.user.created_at).toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
+ const name=PROFILE?PROFILE.pseudo:(profileProblem?'Profil indisponible':'Chargement…');
+ return `${avatarHTML(PROFILE?.avatar||'graine',PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small></div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
+}
 function profileBody(email){
  const xp=ST.xp||0,{L,into,need}=levelInfo(xp),t=tierOf(L),nt=nextTier(L);
  const sess=SESS||[],played=sess.length,good=sess.reduce((a,x)=>a+(x.score||0),0),total=sess.reduce((a,x)=>a+(x.score||0)+((x.misses||[]).length),0);
  const rate=total?Math.round(good/total*100)+' %':'–';
+ /* Tendance : les 10 dernières parties comparées aux précédentes (parmi les 30 gardées). */
+ let trend='';
+ const recent=sess.slice(0,10),older=sess.slice(10),ra=rateOf(recent),rb=rateOf(older);
+ if(recent.length>=5&&older.length>=5&&ra!=null&&rb!=null){const d=Math.round(ra-rb),n=Math.abs(d);trend=d===0?'<small class="trend">= stable</small>':`<small class="trend ${d>0?'up':'down'}">${d>0?'↗ +':'↘ −'}${n} pt${n>1?'s':''}</small>`}
  const due=REVIEW.filter(x=>x.due<=Date.now()).length;
- const since=authSession?.user?.created_at?new Date(authSession.user.created_at).toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
- const initial=esc((email||'?').trim().charAt(0).toUpperCase()||'?');
- const stat=(v,l)=>`<div><dd>${v}</dd><dt>${l}</dt></div>`;
- return `<div class="prof-head"><span class="prof-avatar" aria-hidden="true">${initial}</span><div><b class="prof-mail">${esc(email)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}</div></div>
+ const stat=(v,l,extra='')=>`<div><dd>${v}${extra}</dd><dt>${l}</dt></div>`;
+ return `<div class="prof-head" id="prof-head">${profHead(email)}</div>
   <div class="prof-level">${tierChip(L,'big')}<div><small>Niveau ${L}</small><b class="prof-title">${esc(t.name)}</b><div class="prof-bar" role="img" aria-label="${into} points sur ${need} vers le niveau ${L+1}"><i style="width:${Math.round(into/need*100)}%"></i></div><small>${fmt(into)} / ${fmt(need)} points vers le niveau ${L+1}</small></div></div>
   <p class="prof-next">Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).</p>
-  <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite')}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
-  <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.</p>
+  <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite',trend)}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
+  <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.${trend?' La flèche compare tes 10 dernières parties aux précédentes.':''}</p>
+  <div class="prof-actions">${due?`<button type="button" class="btn sm" id="prof-review">Réviser maintenant (${due})</button>`:''}<button type="button" class="btn ghost sm" id="prof-lb">Classement</button></div>
   <h2 class="prof-h">Titres</h2>
   <ul class="tiers">${TIERS.map(x=>x===TIERS[TIERS.length-1]&&t.rank?t:x).map(x=>`<li class="${L>=x.from?'got':''}${x.name===t.name?' cur':''}" style="--c:${x.color}"><span class="tier-chip" aria-hidden="true">${x.icon}${x.rank>1?`<sup class="tier-rank">${toRoman(x.rank)}</sup>`:''}</span><b>${esc(x.name)}</b><small>niv. ${x.from}</small></li>`).join('')}</ul>
   <p class="prof-note">Après ${esc(TIERS[TIERS.length-1].name)}, un nouveau rang arrive tous les ${RANK_STEP} niveaux, sans limite.</p>
-  <p class="prof-sync" id="sync-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>${esc(syncLabel())}</span></p><p class="muted">Ta progression est liée à ton compte et se synchronise automatiquement dès que tu as Internet. Tes données locales sont toujours conservées.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div>`;
+  <p class="prof-sync" id="sync-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>${esc(syncLabel())}</span></p><p class="muted">Ta progression est liée à ton compte et se synchronise automatiquement dès que tu as Internet. Tes données locales sont toujours conservées.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div><p class="prof-del"><button type="button" class="link-btn" id="delacc">Supprimer mon compte</button></p>`;
 }
 function pwField(id,label,ac,ph){
  return `<div class="field-block"><label class="lbl" for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${ac}" minlength="8" required placeholder="${ph}"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Afficher le mot de passe" aria-pressed="false">${ICON.eye}</button></div></div>`;
@@ -597,11 +718,12 @@ function authView(){
  const email=authSession?.user?.email||'';
  const mode=authMode==='recovery'?'recovery':authSession?'account':authMode;
  const titles={account:'Mon compte',signin:'Connexion',signup:'Créer un compte',forgot:'Mot de passe oublié',recovery:'Nouveau mot de passe'};
+ const pseudoField=`<div class="field-block"><label class="lbl" for="auth-pseudo">Pseudo</label><input id="auth-pseudo" type="text" maxlength="20" autocomplete="nickname" autocapitalize="off" spellcheck="false" required placeholder="Visible par les autres joueurs" value="${esc(authPseudoDraft)}"><p class="pw-hint" id="pseudo-hint" aria-live="polite">3 à 20 caractères. Les autres joueurs voient ton pseudo, jamais ton e-mail.</p></div>`;
  const emailField=`<div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com" value="${esc(authEmailDraft)}"></div>`;
  const bodies={
   account:profileBody(email),
   signin:`<p class="muted">Connecte-toi pour retrouver ta progression sur tous tes appareils. Tu peux aussi continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','current-password','Ton mot de passe')}<div class="auth-forgot"><button type="button" class="link-btn" id="to-forgot">Mot de passe oublié ?</button></div><button class="btn auth-main" id="auth-submit">Se connecter</button><p class="auth-switch">Pas encore de compte ? <button type="button" class="link-btn" id="to-signup">Créer un compte</button></p>`,
-  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
+  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${pseudoField}${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
   forgot:`<p class="muted">Indique l’adresse e-mail de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.</p>${emailField}<button class="btn auth-main" id="auth-submit">Envoyer le lien</button><p class="auth-switch"><button type="button" class="link-btn" id="to-signin">Retour à la connexion</button></p>`,
   recovery:`<p class="muted">Choisis ton nouveau mot de passe, puis confirme-le.</p>${pwField('auth-password','Nouveau mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Enregistrer le mot de passe</button>`
  };
@@ -612,20 +734,40 @@ function authView(){
  </section>`;
  $('#back').onclick=()=>{if(authMode!=='recovery')authMode='signin';authMessage='';go(home)};
  const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
- const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authMode=m;authMessage='';authView()};
+ const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authPseudoDraft=$('#auth-pseudo')?.value.trim()||authPseudoDraft;authMode=m;authMessage='';authView()};
  if($('#to-signup'))$('#to-signup').onclick=switchTo('signup');
  if($('#to-signin'))$('#to-signin').onclick=switchTo('signin');
  if($('#to-forgot'))$('#to-forgot').onclick=switchTo('forgot');
  app.querySelectorAll('[data-eye]').forEach(btn=>btn.onclick=()=>{const inp=$('#'+btn.dataset.eye),show=inp.type==='password';inp.type=show?'text':'password';btn.innerHTML=show?ICON.eyeoff:ICON.eye;btn.setAttribute('aria-pressed',String(show));btn.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe')});
  const hint=$('#pw-hint');
  if(hint){const upd=()=>{const a=$('#auth-password').value,b=$('#auth-password2').value;if(!b){hint.textContent='';hint.className='pw-hint';return}const same=a===b;hint.textContent=same?'✓ Les deux mots de passe correspondent.':'Les deux mots de passe sont différents.';hint.className='pw-hint '+(same?'ok':'ko')};$('#auth-password').oninput=upd;$('#auth-password2').oninput=upd}
+ const pin=$('#auth-pseudo'),ph=$('#pseudo-hint');
+ if(pin&&ph){const base='3 à 20 caractères. Les autres joueurs voient ton pseudo, jamais ton e-mail.';pin.oninput=()=>{const v=pin.value.trim(),e=v?pseudoError(v):'';ph.textContent=!v?base:(e||'✓ Pseudo valide (on vérifie qu’il est libre à la création du compte).');ph.className='pw-hint '+(!v?'':e?'ko':'ok')}}
  const submit=$('#auth-submit');
  app.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'&&submit){e.preventDefault();submit.click()}});
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
- if(mode==='account'){autoSync('profil');$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};return}
+ if(mode==='account'){
+  autoSync('profil');
+  const refreshHead=()=>{const box=$('#prof-head');if(!box)return;box.innerHTML=profHead(email);bindEdit()};
+  const bindEdit=()=>{const eb=$('#prof-edit');if(eb)eb.onclick=async()=>{if(await profileEditDialog()){refreshHead();msg('Profil enregistré.')}}};
+  bindEdit();
+  loadProfile().then(()=>{if(app.dataset.view==='account')refreshHead()}).catch(()=>{if(app.dataset.view==='account')refreshHead()});
+  if($('#prof-review'))$('#prof-review').onclick=()=>go(()=>reviewStart());
+  $('#prof-lb').onclick=()=>go(leaderboardView);
+  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};
+  $('#delacc').onclick=async()=>{
+   if(!await uiDialog({title:'Supprimer ton compte ?',message:'Ton compte, ton pseudo, ta place au classement et les données synchronisées (progression, historique, listes publiées) seront effacés définitivement. Les données déjà présentes sur cet appareil restent en local.',confirmText:'Supprimer définitivement',danger:true}))return;
+   msg('Suppression du compte…');
+   const {error}=await supabaseClient.rpc('delete_my_account');
+   if(error)return msg('Suppression impossible : '+(error.message||'réessaie plus tard.'));
+   try{await supabaseClient.auth.signOut({scope:'local'})}catch(_){}
+   authSession=null;PROFILE=null;authMode='signin';authMessage='Ton compte a été supprimé.';go(home);
+  };
+  return;
+ }
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
  if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
- else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value;if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
+ else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:'graine'}}});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
  else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+error.message);msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
  else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+error.message);try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
 }
@@ -811,7 +953,10 @@ async function communityLoad(q){
  let req=supabaseClient.from('public_games').select('id,author_id,title,description,question_count,published_at').eq('status','published').order('published_at',{ascending:false}).limit(50);
  const t=String(q||'').replace(/[\\%_]/g,' ').trim();
  if(t)req=req.ilike('title','%'+t+'%');
- const {data,error}=await req;if(error)throw error;return (data||[]).map(g=>({...g,owner_id:g.author_id,item_count:g.question_count}));
+ const {data,error}=await req;if(error)throw error;
+ const rows=data||[],ids=[...new Set(rows.map(g=>g.author_id).filter(Boolean))],authors={};
+ if(ids.length){const pr=await supabaseClient.from('profiles').select('user_id,pseudo,avatar').in('user_id',ids);if(!pr.error)for(const r of pr.data||[])authors[r.user_id]=r}
+ return rows.map(g=>({...g,owner_id:g.author_id,item_count:g.question_count,author:authors[g.author_id]||null}));
 }
 async function communityItems(id){
  const game=await supabaseClient.from('public_games').select('title').eq('id',id).eq('status','published').maybeSingle();
@@ -834,7 +979,7 @@ function communityView(){
   if(!st.games){el.innerHTML='<p class="muted" style="margin-top:1rem">Chargement…</p>';return}
   if(!st.games.length){el.innerHTML='<p class="muted" style="margin-top:1rem">Aucune partie publique trouvée.</p>';return}
   const mine=g=>!!authSession&&g.owner_id===authSession.user.id,kept=g=>IM.some(x=>x.fromPub===g.id||x.pubId===g.id);
-  el.innerHTML=st.games.map(g=>`<section class="item"><div class="head"><b>${esc(g.title)}</b><span>${fiches(g.item_count)}</span></div>${g.description?`<p class="muted">${esc(g.description)}</p>`:''}
+  el.innerHTML=st.games.map(g=>`<section class="item"><div class="head"><b>${esc(g.title)}</b><span>${fiches(g.item_count)}</span></div>${g.author?`<p class="byline">${avatarHTML(g.author.avatar,g.author.pseudo,'sm')}<span>par <b>${esc(g.author.pseudo)}</b></span></p>`:''}${g.description?`<p class="muted">${esc(g.description)}</p>`:''}
   <div class="actions"><button class="btn sm" data-play="${esc(g.id)}">Jouer</button><button class="btn ghost sm" data-keep="${esc(g.id)}" ${kept(g)?'disabled':''}>${kept(g)?'Dans tes listes':'Garder'}</button>${mine(g)?'<span class="muted">Ta partie</span>':`<button class="btn ghost sm" data-report="${esc(g.id)}">Signaler</button>`}</div>
   ${st.reporting===g.id?`<p class="muted">Pourquoi signaler cette partie ?</p><div class="actions">${REPORT_REASONS.map(([k,l])=>`<button class="btn danger sm" data-reason="${k}" data-gid="${esc(g.id)}">${l}</button>`).join('')}<button class="btn ghost sm" data-rcancel="1">Annuler</button></div>`:''}</section>`).join('');
  };
@@ -864,6 +1009,36 @@ function communityView(){
    }catch(err){msg('Action impossible : '+(err.message||err));b.disabled=false}
   }
  };
+ load();
+}
+
+/* ----- Classement : semaine (remise à zéro le lundi) ou depuis le début ----- */
+let lbState={period:'week'};
+async function leaderboardLoad(period){
+ if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
+ const {data,error}=await supabaseClient.rpc('get_leaderboard',{p_period:period,p_limit:50});
+ if(error)throw error;return data||[];
+}
+function leaderboardView(){
+ app.dataset.view='leaderboard';
+ const st=lbState;let rows=null;
+ app.innerHTML=`${backBtn()}<h1 class="page-title">Classement</h1>
+ <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Depuis le début']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
+ <p class="muted" id="lbmsg" role="status" aria-live="polite"></p>
+ <ol class="lb" id="lblist"></ol>
+ <p class="muted lb-foot" id="lbfoot"></p>`;
+ const draw=()=>{
+  const list=$('#lblist'),foot=$('#lbfoot');if(!list)return;
+  if(rows===null){list.innerHTML='<li class="lb-empty">Chargement…</li>';foot.textContent='';return}
+  const me=authSession?.user?.id;
+  list.innerHTML=rows.length?rows.map(r=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span>${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span></li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
+  const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':'';
+  foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
+ };
+ const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
+ $('#back').onclick=()=>go(home);
+ app.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView()}};
+ if(authSession&&!PROFILE)loadProfile().then(draw).catch(()=>{});
  load();
 }
 
@@ -930,7 +1105,7 @@ function historyView(){
 async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await uiDialog({title:'Révision',message:'Aucune fiche à réviser pour le moment.',kind:'alert'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 /* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
    Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
 function syncLabel(){
