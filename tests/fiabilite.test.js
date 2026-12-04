@@ -24,7 +24,7 @@ for (const ref of refs) {
 assert.match(sw, /amoursan-quiz-v\d+/, 'le cache PWA doit être versionné');
 
 // Démarrage : l'accueil ne doit plus attendre la synchro réseau.
-assert.match(app, /authMode==='recovery'\?authView\(\):home\(\);if\(authSession\)startupSync\(\)/, 'l’accueil doit s’afficher avant la synchro du démarrage');
+assert.match(app, /authMode==='recovery'\|\|EMAIL_CONFIRMED\?authView\(\):home\(\);if\(authSession\)startupSync\(\)/, 'l’accueil doit s’afficher avant la synchro du démarrage');
 assert.doesNotMatch(app.split('async function init(){')[1].split('/* Synchronisation automatique')[0], /await syncAccountData\(\)/, 'plus de synchro bloquante dans init()');
 assert.match(app, /if\(syncAgain\)return \{ok:true,count:mergedSessions\.length,deferred:true\}/, 'une synchro ne doit pas écraser des données modifiées pendant son déroulement');
 assert.match(sw, /request\.mode === 'navigate'[\s\S]*?cache\.match\(request\)/, 'la navigation doit répondre depuis le cache');
