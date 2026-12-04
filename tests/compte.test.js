@@ -86,4 +86,7 @@ assert.ok(theo <= 4200, 'plafond par partie trop bas : maximum théorique ' + th
 
 assert.doesNotMatch(app, /À COMPLÉTER/, 'l’écran Confidentialité contient encore un champ à compléter');
 
+assert.match(app, /const profileBtnInner=/, 'le bouton profil de l’accueil doit afficher l’avatar');
+assert.match(app, /authSession\?profileBtnInner\(\):ICON\.user/, 'le bouton profil utilise l’avatar quand le joueur est connecté');
+
 console.log('Compte : fusion, pierres tombales, erreurs FR, service worker, en-têtes et absence de secrets vérifiés.');
