@@ -1012,13 +1012,13 @@ async function verdict(val,skip,late){
  if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
-async function end(){clearGameTimers();
+function next(){if(!G||G.ending||G.ended)return;G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
+async function end(){if(!G||G.ending||G.ended)return;G.ending=true;clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
- const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
+ const misses=G.miss;const endedAt=Date.now();await put('sessions',{id:endedAt,date:endedAt,score:G.ok,points:G.pts,streak:G.best,misses});G.ended=true;
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);if(authSession)await syncAccountData();
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
@@ -1234,15 +1234,9 @@ function playerCard(r,period){
 let lbState={period:'week'};
 async function leaderboardLoad(period){
  if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
- /* « week » : points de la semaine en cours. « all » : meilleure semaine de chaque joueur.
-    On trie aussi côté client : le rang renvoyé par le serveur ne doit jamais faire passer
-    un joueur ayant moins de points devant un joueur qui en a davantage. */
+ /* « week » : points de la semaine en cours. « all » : meilleure semaine de chaque joueur (plus de total cumulé). */
  const {data,error}=period==='all'?await supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):await supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
- if(error)throw error;
- return (data||[]).map((r,i)=>({...r,_sourceOrder:i})).sort((a,b)=>{
-  const diff=(Number(b.points)||0)-(Number(a.points)||0);
-  return diff||((Number(a.rank)||a._sourceOrder+1)-(Number(b.rank)||b._sourceOrder+1))||a._sourceOrder-b._sourceOrder;
- }).map((r,i)=>{const {_sourceOrder,...row}=r;return {...row,rank:i+1}});
+ if(error)throw error;return data||[];
 }
 function leaderboardView(){
  app.dataset.view='leaderboard';
