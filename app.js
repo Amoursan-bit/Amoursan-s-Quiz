@@ -446,20 +446,25 @@ const mark=()=>`<img class="mark" src="assets-amoursan-logo.png" alt="Logo Amour
 /* Niveaux progressifs : passer du niveau L au suivant coûte 200 + 100×L points (200, 300, 400…). */
 function levelInfo(xp){let L=0,left=Math.max(0,Math.floor(xp||0)),need=200;while(left>=need){left-=need;L++;need=200+100*L}return{L,into:left,need}}
 const lvl=()=>levelInfo(ST.xp).L;
-/* Titres : l'icône et le nom changent avec le niveau (le niveau 60 donne « Grand maître »). */
+/* Titres : l'icône et le nom changent avec le niveau. Seuils calés sur les points réellement gagnés
+   (une partie de 20 questions rapporte en moyenne 200 à 450 points ; le niveau L coûte 200+100×L points).
+   Après le dernier titre nommé, un nouveau rang (II, III, IV…) arrive tous les RANK_STEP niveaux, sans limite. */
 const TIERS=[
  {from:0,name:'Graine',color:'#1B9EAA',icon:svg('<path d="M12 20.5c-4 0-6.2-3-6.2-6.3 0-4 3.2-8 6.2-10.2 3 2.2 6.2 6.2 6.2 10.2 0 3.3-2.2 6.3-6.2 6.300z"/><path d="M12 20.5v-9"/>')},
- {from:5,name:'Pousse',color:'#1B9EAA',icon:svg('<path d="M12 21v-9"/><path d="M12 12C12 8 9 6 5 6c0 4 3 6 7 6z"/><path d="M12 14.500c0-3 2-5 6-5 0 3-2 5-6 5z"/>')},
- {from:10,name:'Tige',color:'#168D99',icon:svg('<path d="M12 21V5"/><path d="M12 9c0-3-2-5-5-5 0 3 2 5 5 5z"/><path d="M12 13c0-3 2-5 5-5 0 3-2 5-5 5z"/><path d="M12 17.500c0-2-1.5-3.5-4-3.5 0 2 1.5 3.5 4 3.500z"/>')},
- {from:20,name:'Fleur',color:'#F27658',icon:svg('<circle cx="12" cy="9" r="2"/><circle cx="12" cy="4.8" r="1.8"/><circle cx="16.2" cy="9" r="1.8"/><circle cx="7.8" cy="9" r="1.8"/><circle cx="12" cy="13.2" r="1.8"/><path d="M12 15v6"/>')},
- {from:30,name:'Érudit',color:'#172A79',icon:svg('<path d="M3.5 5.500c3-1 6-1 8.5 1v13c-2.5-2-5.5-2-8.5-1z"/><path d="M20.5 5.500c-3-1-6-1-8.5 1v13c2.5-2 5.5-2 8.5-1z"/>')},
- {from:40,name:'Sage',color:'#172A79',icon:svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.900c.6.5 1 1.2 1 2.100h5c0-.9.4-1.6 1-2.100A6 6 0 0 0 12 3z"/>')},
- {from:50,name:'Génie',color:'#F27658',icon:svg('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.100L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')},
- {from:60,name:'Grand maître',color:'#C98A12',icon:svg('<path d="M4 19h16"/><path d="M5 19L3.5 8.500l5 4L12 5l3.5 7.5 5-4L19 19"/><circle cx="12" cy="14.5" r=".8"/>')}
+ {from:3,name:'Pousse',color:'#1B9EAA',icon:svg('<path d="M12 21v-9"/><path d="M12 12C12 8 9 6 5 6c0 4 3 6 7 6z"/><path d="M12 14.500c0-3 2-5 6-5 0 3-2 5-6 5z"/>')},
+ {from:6,name:'Tige',color:'#168D99',icon:svg('<path d="M12 21V5"/><path d="M12 9c0-3-2-5-5-5 0 3 2 5 5 5z"/><path d="M12 13c0-3 2-5 5-5 0 3-2 5-5 5z"/><path d="M12 17.500c0-2-1.5-3.5-4-3.5 0 2 1.5 3.5 4 3.500z"/>')},
+ {from:10,name:'Fleur',color:'#F27658',icon:svg('<circle cx="12" cy="9" r="2"/><circle cx="12" cy="4.8" r="1.8"/><circle cx="16.2" cy="9" r="1.8"/><circle cx="7.8" cy="9" r="1.8"/><circle cx="12" cy="13.2" r="1.8"/><path d="M12 15v6"/>')},
+ {from:15,name:'Érudit',color:'#172A79',icon:svg('<path d="M3.5 5.500c3-1 6-1 8.5 1v13c-2.5-2-5.5-2-8.5-1z"/><path d="M20.5 5.500c-3-1-6-1-8.5 1v13c2.5-2 5.5-2 8.5-1z"/>')},
+ {from:20,name:'Sage',color:'#172A79',icon:svg('<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.900c.6.5 1 1.2 1 2.100h5c0-.9.4-1.6 1-2.100A6 6 0 0 0 12 3z"/>')},
+ {from:30,name:'Génie',color:'#F27658',icon:svg('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.100L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>')},
+ {from:40,name:'Grand maître',color:'#C98A12',icon:svg('<path d="M4 19h16"/><path d="M5 19L3.5 8.500l5 4L12 5l3.5 7.5 5-4L19 19"/><circle cx="12" cy="14.5" r=".8"/>')}
 ];
-const tierOf=L=>{let t=TIERS[0];for(const x of TIERS)if(L>=x.from)t=x;return t};
-const nextTier=L=>TIERS.find(x=>x.from>L)||null;
-const tierChip=(L,cls='')=>{const t=tierOf(L);return `<span class="tier-chip ${cls}" style="--c:${t.color}" title="${esc(t.name)}" role="img" aria-label="Titre : ${esc(t.name)}">${t.icon}</span>`};
+const RANK_STEP=10;
+const toRoman=n=>{let o='';for(const [v,r] of [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']])while(n>=v){o+=r;n-=v}return o};
+const rankTier=n=>{const last=TIERS[TIERS.length-1];return {...last,from:last.from+(n-1)*RANK_STEP,rank:n,name:last.name+(n>1?' '+toRoman(n):'')}};
+const tierOf=L=>{const last=TIERS[TIERS.length-1];if(L>=last.from)return rankTier(Math.floor((L-last.from)/RANK_STEP)+1);let t=TIERS[0];for(const x of TIERS)if(L>=x.from)t=x;return t};
+const nextTier=L=>{const last=TIERS[TIERS.length-1];return TIERS.find(x=>x.from>L)||rankTier(Math.floor((L-last.from)/RANK_STEP)+2)};
+const tierChip=(L,cls='')=>{const t=tierOf(L);return `<span class="tier-chip ${cls}" style="--c:${t.color}" title="${esc(t.name)}" role="img" aria-label="Titre : ${esc(t.name)}">${t.icon}${t.rank>1?`<sup class="tier-rank">${toRoman(t.rank)}</sup>`:''}</span>`};
 
 const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle class="track" cx="24" cy="24" r="20" pathLength="100"/><circle class="val" cx="24" cy="24" r="20" pathLength="100"/></svg>`;
 
@@ -576,11 +581,12 @@ function profileBody(email){
  const stat=(v,l)=>`<div><dd>${v}</dd><dt>${l}</dt></div>`;
  return `<div class="prof-head"><span class="prof-avatar" aria-hidden="true">${initial}</span><div><b class="prof-mail">${esc(email)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}</div></div>
   <div class="prof-level">${tierChip(L,'big')}<div><small>Niveau ${L}</small><b class="prof-title">${esc(t.name)}</b><div class="prof-bar" role="img" aria-label="${into} points sur ${need} vers le niveau ${L+1}"><i style="width:${Math.round(into/need*100)}%"></i></div><small>${fmt(into)} / ${fmt(need)} points vers le niveau ${L+1}</small></div></div>
-  <p class="prof-next">${nt?`Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).`:'Tu as atteint le titre le plus élevé. Bravo !'}</p>
+  <p class="prof-next">Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).</p>
   <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite')}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
   <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.</p>
   <h2 class="prof-h">Titres</h2>
-  <ul class="tiers">${TIERS.map(x=>`<li class="${L>=x.from?'got':''}${x===t?' cur':''}" style="--c:${x.color}"><span class="tier-chip" aria-hidden="true">${x.icon}</span><b>${esc(x.name)}</b><small>niv. ${x.from}</small></li>`).join('')}</ul>
+  <ul class="tiers">${TIERS.map(x=>x===TIERS[TIERS.length-1]&&t.rank?t:x).map(x=>`<li class="${L>=x.from?'got':''}${x.name===t.name?' cur':''}" style="--c:${x.color}"><span class="tier-chip" aria-hidden="true">${x.icon}${x.rank>1?`<sup class="tier-rank">${toRoman(x.rank)}</sup>`:''}</span><b>${esc(x.name)}</b><small>niv. ${x.from}</small></li>`).join('')}</ul>
+  <p class="prof-note">Après ${esc(TIERS[TIERS.length-1].name)}, un nouveau rang arrive tous les ${RANK_STEP} niveaux, sans limite.</p>
   <p class="prof-sync" id="sync-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>${esc(syncLabel())}</span></p><p class="muted">Ta progression est liée à ton compte et se synchronise automatiquement dès que tu as Internet. Tes données locales sont toujours conservées.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div>`;
 }
 function pwField(id,label,ac,ph){

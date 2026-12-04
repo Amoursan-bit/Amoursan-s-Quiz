@@ -1263,3 +1263,7 @@ main[data-view="account"] .prof-head{display:flex;align-items:center;gap:.85rem}
 
 .prof-sync{display:flex;align-items:center;gap:.5rem;margin:1.1rem 0 .4rem;color:#69728C;font-size:.85rem;font-weight:600}
 .prof-sync i{flex:none;width:.55rem;height:.55rem;border-radius:50%;background:#1B9EAA;box-shadow:0 0 0 3px rgba(27,158,170,.18)}
+
+.tier-chip{position:relative}
+.tier-rank{position:absolute;right:-.3rem;bottom:-.3rem;min-width:1.05em;padding:.05em .3em;border-radius:999px;background:var(--c,#172A79);color:#FFF9F0;font-size:.5rem;font-weight:900;line-height:1.3;text-align:center;letter-spacing:0}
+.tier-chip.big .tier-rank{font-size:.68rem;right:-.2rem;bottom:-.2rem}
