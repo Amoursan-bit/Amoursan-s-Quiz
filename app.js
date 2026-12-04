@@ -335,6 +335,18 @@ async function readPdfText(file){
 const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
 let supabaseClient=null, authSession=null, authMessage='';
+/* Dialogues intégrés : évite les boîtes natives du navigateur et garde le style du quiz. */
+function appDialog({title='Confirmation',message='',confirmText='Confirmer',cancelText='Annuler',danger=false,input=false,placeholder='',value=''}={}){
+ return new Promise(resolve=>{
+  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';overlay.innerHTML=`<section class="aq-dialog" role="dialog" aria-modal="true" aria-labelledby="aq-dialog-title"><div class="aq-dialog-mark">${danger?'!':'✦'}</div><h2 id="aq-dialog-title">${esc(title)}</h2><p>${esc(message)}</p>${input?`<label class="sr-only" for="aq-dialog-input">Description</label><textarea id="aq-dialog-input" maxlength="300" placeholder="${esc(placeholder)}">${esc(value)}</textarea><small class="aq-dialog-hint">Facultatif · 300 caractères maximum</small>`:''}<div class="aq-dialog-actions"><button type="button" class="btn ghost" data-dialog-cancel>${esc(cancelText)}</button><button type="button" class="btn ${danger?'danger':'dialog-primary'}" data-dialog-ok>${esc(confirmText)}</button></div></section>`;
+  document.body.append(overlay);const field=overlay.querySelector('#aq-dialog-input');let settled=false;
+  const finish=result=>{if(settled)return;settled=true;overlay.classList.add('closing');setTimeout(()=>overlay.remove(),130);document.removeEventListener('keydown',key);resolve(result)};
+  const key=e=>{if(e.key==='Escape')finish(null);if(e.key==='Enter'&&!input&&e.target.tagName!=='TEXTAREA'&&e.target.tagName!=='BUTTON'){e.preventDefault();finish(true)}};
+  overlay.addEventListener('click',e=>{if(e.target===overlay||e.target.closest('[data-dialog-cancel]'))finish(null);if(e.target.closest('[data-dialog-ok]'))finish(input?(field.value||''):true)});
+  document.addEventListener('keydown',key);(field||overlay.querySelector('[data-dialog-ok]')).focus();
+ });
+}
+
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
 /* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
 const DBNAME='herbier';
@@ -402,33 +414,16 @@ async function commitPoints(){
  if(!G||G.saved)return;G.saved=true;
  if(G.pts>0||G.best>0){ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt()}
 }
-/* Dialogues intégrés à l’interface : évite les fenêtres natives du navigateur. */
-function appDialog({title='Confirmation',message='',confirmLabel='Confirmer',cancelLabel='Annuler',danger=false,input=null}={}){
- return new Promise(resolve=>{
-  const overlay=document.createElement('div');overlay.className='dialog-overlay';
-  const field=input?`<label class="lbl dialog-label" for="app-dialog-input">${esc(input.label||'')}</label><input id="app-dialog-input" maxlength="${input.maxLength||300}" placeholder="${esc(input.placeholder||'')}" value="${esc(input.value||'')}">`:'';
-  overlay.innerHTML=`<section class="app-dialog" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-message"><h2 id="app-dialog-title">${esc(title)}</h2><p id="app-dialog-message">${esc(message)}</p>${field}<div class="dialog-actions"><button type="button" class="btn ghost" data-dialog-cancel>${esc(cancelLabel)}</button><button type="button" class="btn ${danger?'danger':'dialog-primary'}" data-dialog-ok>${esc(confirmLabel)}</button></div></section>`;
-  const key=e=>{if(e.key==='Escape'){finish(null)}else if(e.key==='Enter'&&input){finish(overlay.querySelector('#app-dialog-input').value)}};
-  const finish=value=>{document.removeEventListener('keydown',key);overlay.remove();resolve(value)};
-  overlay.addEventListener('click',e=>{if(e.target===overlay||e.target.closest('[data-dialog-cancel]'))finish(null);else if(e.target.closest('[data-dialog-ok]'))finish(input?overlay.querySelector('#app-dialog-input').value:true)});
-  document.addEventListener('keydown',key);document.body.appendChild(overlay);
-  overlay.querySelector(input?'#app-dialog-input':'[data-dialog-ok]')?.focus();
- });
-}
-const appConfirm=(message,options={})=>appDialog({message,...options}).then(v=>v!==null);
-const appPrompt=(message,options={})=>appDialog({message,input:{label:'Description (facultatif)',placeholder:'Présente ta partie en quelques mots',maxLength:300},confirmLabel:'Continuer',...options});
-
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
- if(!await appConfirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.',{title:'Quitter la partie',confirmLabel:'Quitter',danger:true}))return;
+ if(!await appDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
  gameHistoryActive=false;await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
-addEventListener('popstate',async()=>{
+addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- if(await appConfirm('Quitter cette partie ? Les points déjà gagnés sont gardés, le reste de la partie est abandonné.',{title:'Quitter la partie',confirmLabel:'Quitter',danger:true})){gameHistoryActive=false;commitPoints().then(()=>go(home))}
- else{history.pushState({amoursanQuizGame:true},'',location.href)}
+ appDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
@@ -497,7 +492,6 @@ function home(){
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
-  <button class="profile-shortcut" id="account" aria-label="Ouvrir mon profil">${authSession?'Mon profil':'Connexion'} <span aria-hidden="true">↗</span></button>
   ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
@@ -519,7 +513,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="account">${authSession?`Compte : ${esc(authSession.user.email||'Connecté')}`:'Connexion / compte'}</button><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
@@ -536,12 +530,10 @@ function authView(){
  app.dataset.view='account';
  const email=authSession?.user?.email||'';
  app.innerHTML=`${backBtn()}<h1 class="page-title">${authSession?'Mon compte':'Connexion'}</h1>
- <section class="item auth-card">
-  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
+ <section class="item">
+  ${authSession?`<p>Connecté avec <b>${esc(email)}</b>.</p><p class="muted">Ta progression est liée à ton compte. La synchronisation automatique se fait à la connexion, avec conservation des données locales.</p><div class="actions"><button class="btn ghost" id="syncnow">Synchroniser maintenant</button><button class="btn danger" id="signout">Se déconnecter</button></div>`:`<p class="muted">Crée ton compte pour retrouver bientôt ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>
   <div class="field-block"><label class="lbl" for="auth-email">Adresse e-mail</label><input id="auth-email" type="email" autocomplete="email" required placeholder="toi@exemple.com"></div>
-  <div class="field-block"><label class="lbl" for="auth-password">Mot de passe</label><div class="password-wrap"><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum"><button class="password-toggle" id="toggle-password" type="button" aria-pressed="false">Afficher</button></div></div>
-  <div class="field-block confirm-password" id="confirm-password-wrap" hidden><label class="lbl" for="auth-password-confirm">Confirmer le mot de passe</label><div class="password-wrap"><input id="auth-password-confirm" type="password" autocomplete="new-password" minlength="8" placeholder="Répète ton mot de passe"><button class="password-toggle" id="toggle-password-confirm" type="button" aria-pressed="false">Afficher</button></div></div>
-  <div class="auth-links"><button class="text-link" id="forgot-password" type="button">Mot de passe oublié ?</button></div>
+  <div class="field-block"><label class="lbl" for="auth-password">Mot de passe</label><input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="8 caractères minimum"></div>
   <div class="actions"><button class="btn" id="signin">Se connecter</button><button class="btn ghost" id="signup">Créer un compte</button></div>`}
   <p class="muted" id="auth-msg" role="status" aria-live="polite">${esc(authMessage)}</p>
  </section>`;
@@ -550,24 +542,10 @@ function authView(){
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
  if(authSession){$('#syncnow').onclick=async()=>{msg('Synchronisation…');const r=await syncAccountData();msg(r.ok?'Synchronisation terminée. Tes données sont à jour.':'Synchronisation impossible : '+(r.error?.message||'vérifie ta connexion Internet et réessaie.'));if(r.ok)home()};$('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+error.message);authSession=null;authMessage='Tu es déconnecté.';go(home)};return}
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
- const toggleField=(inputId,buttonId)=>{const input=$('#'+inputId),button=$('#'+buttonId);button.onclick=()=>{const visible=input.type==='password';input.type=visible?'text':'password';button.textContent=visible?'Masquer':'Afficher';button.setAttribute('aria-pressed',String(visible))}};
- toggleField('auth-password','toggle-password');
- toggleField('auth-password-confirm','toggle-password-confirm');
- $('#signup').onclick=async()=>{
-  const wrap=$('#confirm-password-wrap');
-  if(wrap.hidden){wrap.hidden=false;$('#auth-password-confirm').focus();return}
-  const c=credentials(),confirmation=$('#auth-password-confirm').value;
-  if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');
-  if(c.password!==confirmation)return msg('Les deux mots de passe ne correspondent pas.');
-  msg('Création du compte…');
-  const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});
-  if(error)return msg('Inscription impossible : '+error.message);
-  if(data.session){authSession=data.session;const synced=await syncAccountData();authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}
-  else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')
- };
  $('#signin').onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)};
- $('#forgot-password').onclick=async()=>{const address=$('#auth-email').value.trim();if(!address)return msg('Renseigne ton adresse e-mail pour recevoir le lien de réinitialisation.');msg('Envoi du lien de réinitialisation…');const {error}=await supabaseClient.auth.resetPasswordForEmail(address,{redirectTo:location.origin+location.pathname});if(error)return msg('Impossible d’envoyer le lien : '+error.message);msg('Si cette adresse correspond à un compte, un lien de réinitialisation vient de lui être envoyé.')};
+ $('#signup').onclick=async()=>{const c=credentials();if(!c.email||c.password.length<8)return msg('Renseigne un e-mail valide et un mot de passe de 8 caractères minimum.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')};
 }
+
 /* ----- Partie ----- */
 function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
@@ -730,12 +708,13 @@ async function publishToggle(id,publish){
    if(!x.items.length||x.items.length>500){pubMessage='Une partie publique doit contenir de 1 à 500 fiches.';return}
    const bad=x.items.filter(i=>!validPair(i)).length;
    if(bad){pubMessage=bad+' fiche(s) sont vides ou trop longues (question 600 caractères max, réponse 300 max). Corrige-les avant de publier.';return}
-   if(!await appConfirm('Publier « '+title+' » ('+fiches(x.items.length)+') ? Tout le monde pourra la voir et y jouer.',{title:'Publier dans la communauté',confirmLabel:'Publier'}))return;
-   const description=((await appPrompt('Ajoute une courte description à ta partie.'))||'').trim().slice(0,300);
+   const accepted=await appDialog({title:'Publier cette liste ?',message:'« '+title+' » · '+fiches(x.items.length)+'. Tout le monde pourra la voir et y jouer.',confirmText:'Continuer'});if(!accepted)return;
+   const description=((await appDialog({title:'Présenter ta liste',message:'Ajoute une courte description pour aider la communauté à comprendre son contenu.',confirmText:'Enregistrer',cancelText:'Sans description',input:true,placeholder:'Description (facultatif)'}))||'').trim().slice(0,300);
    const {data,error}=await supabaseClient.rpc('publish_public_game',{p_title:title,p_description:description,p_items:x.items});
    if(error)throw error;
    x.pubId=data;await put('imports',x);pubMessage='Liste publiée dans la communauté.';syncAccountData();
   }else{
+   const accepted=await appDialog({title:'Dépublier cette liste ?',message:'Elle ne sera plus visible dans la communauté. Ta copie personnelle sera conservée.',confirmText:'Dépublier',danger:true});if(!accepted)return;
    const {error}=await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId});
    if(error)throw error;
    delete x.pubId;await put('imports',x);pubMessage='Liste retirée des parties publiques.';syncAccountData();
@@ -772,7 +751,7 @@ function communityView(){
   if(!st.games.length){el.innerHTML='<p class="muted" style="margin-top:1rem">Aucune partie publique trouvée.</p>';return}
   const mine=g=>!!authSession&&g.owner_id===authSession.user.id,kept=g=>IM.some(x=>x.fromPub===g.id||x.pubId===g.id);
   el.innerHTML=st.games.map(g=>`<section class="item"><div class="head"><b>${esc(g.title)}</b><span>${fiches(g.item_count)}</span></div>${g.description?`<p class="muted">${esc(g.description)}</p>`:''}
-  <div class="actions"><button class="btn sm" data-play="${esc(g.id)}">Jouer</button><button class="btn ghost sm" data-keep="${esc(g.id)}" ${kept(g)?'disabled':''}>${kept(g)?'Dans tes listes':'Garder'}</button>${mine(g)?'<button class="btn ghost sm" data-manage-community="1">Gérer ma publication</button>':`<button class="btn ghost sm" data-report="${esc(g.id)}">Signaler</button>`}</div>
+  <div class="actions"><button class="btn sm" data-play="${esc(g.id)}">Jouer</button><button class="btn ghost sm" data-keep="${esc(g.id)}" ${kept(g)?'disabled':''}>${kept(g)?'Dans tes listes':'Garder'}</button>${mine(g)?'<span class="muted">Ta partie</span>':`<button class="btn ghost sm" data-report="${esc(g.id)}">Signaler</button>`}</div>
   ${st.reporting===g.id?`<p class="muted">Pourquoi signaler cette partie ?</p><div class="actions">${REPORT_REASONS.map(([k,l])=>`<button class="btn danger sm" data-reason="${k}" data-gid="${esc(g.id)}">${l}</button>`).join('')}<button class="btn ghost sm" data-rcancel="1">Annuler</button></div>`:''}</section>`).join('');
  };
  const load=async keep=>{st.games=null;draw();try{st.games=await communityLoad(st.q);if(!keep)msg('')}catch(e){st.games=[];msg('Chargement impossible : '+(e.message||e))}draw()};
@@ -781,7 +760,6 @@ function communityView(){
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(b.id==='back')return go(home);
   if(b.id==='csearch'){st.q=$('#cq').value.trim();return load()}
-  if(d.manageCommunity){return go(manageLists)}
   if(d.rcancel){st.reporting=null;return draw()}
   if(d.report){if(!authSession){msg('Connecte-toi pour signaler une partie.');return}st.reporting=d.report;return draw()}
   if(d.reason){
@@ -810,7 +788,7 @@ function manageLists(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1><p class="muted" id="pubmsg" role="status" aria-live="polite">${esc(pubMessage)}</p>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button>${pubBtn(x)}<button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div>${x.pubId?'<p class="muted">Publiée dans la communauté.</p>':''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pub||b.dataset.unpub){b.disabled=true;await publishToggle(b.dataset.pub||b.dataset.unpub,!!b.dataset.pub);IM=await all('imports');manageLists();return}const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
   if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
-  if(b.dataset.delete&&await appConfirm(x.pubId?'Supprimer cette liste ? Elle sera aussi retirée des parties publiques.':'Supprimer cette liste ?', {title:'Supprimer cette liste',confirmLabel:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
+  if(b.dataset.delete&&await appDialog({title:'Supprimer cette liste ?',message:x.pubId?'Cette liste sera supprimée de tes listes et retirée des parties publiques.':'Cette liste sera définitivement supprimée de tes listes.',confirmText:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
   if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
@@ -856,7 +834,7 @@ function backupView(){
   if(file.size>30*1024*1024)return msg('Fichier trop volumineux pour une sauvegarde.');
   let d;try{d=validateBackup(JSON.parse(await file.text()))}catch(err){return msg(err instanceof SyntaxError?'Fichier illisible (JSON invalide).':err.message)}
   const st=d.settings.find(x=>x.key==='stats');
-  if(!await appConfirm(`Remplacer ta progression actuelle par celle du fichier (${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision, ${fmt(d.imports.length)} liste(s)) ? Ta progression actuelle sera perdue.`,{title:'Remplacer la sauvegarde',confirmLabel:'Remplacer',danger:true}))return;
+  if(!await appDialog({title:'Remplacer ta progression ?',message:`Le fichier contient ${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision et ${fmt(d.imports.length)} liste(s). Ta progression actuelle sera remplacée.`,confirmText:'Remplacer',danger:true}))return;
   try{await restoreBackup(d);msg('Sauvegarde restaurée. Rechargement…');setTimeout(()=>location.reload(),600)}catch(err){msg('Échec de la restauration, rien n’a été modifié : '+(err.message||err))}
  };
 }
@@ -865,7 +843,7 @@ function historyView(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
  $('#back').onclick=()=>go(home)
 }
-function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){alert('Aucune fiche à réviser.');return home()}start(due.map(x=>[x.q,x.a,x.src]))}
+async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await appDialog({title:'Rien à réviser pour le moment',message:'Aucune fiche n’est arrivée à échéance. Reviens un peu plus tard !',confirmText:'Compris',cancelText:'Fermer'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
 async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}

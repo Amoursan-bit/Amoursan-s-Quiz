@@ -1144,37 +1144,39 @@ main[data-view="game"] .back-face .ans small{
   opacity:1!important;
 }
 
+/* ---------- Dialogues natifs remplacés par des fenêtres intégrées ---------- */
+.aq-dialog-backdrop{
+ position:fixed;inset:0;z-index:1000;display:grid;place-items:center;
+ padding:1.25rem;background:rgba(5,14,32,.68);backdrop-filter:blur(7px);
+ animation:aqFadeIn .16s ease-out;
+}
+.aq-dialog-backdrop.closing{opacity:0;transition:opacity .13s ease}
+.aq-dialog{
+ width:min(100%,28rem);padding:1.5rem;border:1px solid rgba(37,183,193,.35);
+ border-radius:1.35rem;background:#FFFCF5;color:#172A79;
+ box-shadow:0 24px 80px rgba(2,10,30,.32);animation:aqDialogIn .2s cubic-bezier(.2,.8,.2,1);
+}
+.aq-dialog-mark{display:grid;place-items:center;width:2.65rem;height:2.65rem;margin-bottom:1rem;
+ border-radius:50%;background:rgba(37,183,193,.16);color:#087E8B;font-size:1.35rem;font-weight:900}
+.aq-dialog:has(.btn.danger) .aq-dialog-mark{background:rgba(242,118,88,.14);color:#C6533E}
+.aq-dialog h2{margin:0 0 .55rem;color:#172A79;font-size:1.3rem;line-height:1.2}
+.aq-dialog p{margin:0;color:#59647D;line-height:1.55;white-space:pre-wrap}
+.aq-dialog textarea{display:block;width:100%;min-height:6rem;margin-top:1rem;padding:.8rem 1rem;
+ border:1px solid rgba(23,42,121,.25);border-radius:.8rem;background:#FFF;color:#172A79;
+ font:500 1rem/1.45 var(--font);resize:vertical}
+.aq-dialog textarea:focus{outline:3px solid rgba(37,183,193,.2);border-color:#25B7C1}
+.aq-dialog-hint{display:block;margin-top:.35rem;color:#69728C;font-size:.78rem}
+.aq-dialog-actions{display:flex;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;margin-top:1.5rem}
+.aq-dialog-actions .btn{min-width:6.5rem;min-height:2.8rem;border-radius:999px}
+.aq-dialog-actions .dialog-primary{background:#172A79;color:#FFF9F0}
+.aq-dialog-actions .btn.danger{background:#C6533E;color:#fff;box-shadow:none}
+.aq-dialog-actions .btn.danger:hover{background:#A83E2D}
+@keyframes aqFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes aqDialogIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:480px){.aq-dialog{padding:1.25rem;border-radius:1.15rem}.aq-dialog-actions{display:grid;grid-template-columns:1fr 1fr}.aq-dialog-actions .btn{width:100%;padding-inline:.65rem}}
 
-/* ---------- Finitions compte et navigation ---------- */
-.hero{position:relative;padding-top:2.9rem}
-.profile-shortcut{position:absolute;top:.15rem;right:0;z-index:2;display:inline-flex;align-items:center;gap:.45rem;min-height:2.45rem;padding:0 1rem;border:1px solid rgba(24,183,199,.42);border-radius:var(--pill);background:linear-gradient(135deg,rgba(24,183,199,.18),rgba(20,43,71,.92));color:#8DE7EA;font-size:.875rem;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.16);transition:background .18s,border-color .18s,transform .18s}
-.profile-shortcut span{font-size:1rem;color:var(--orange)}
-.profile-shortcut:hover{background:rgba(24,183,199,.24);border-color:var(--teal);transform:translateY(-1px)}
-.auth-card{display:grid;gap:1rem}
-.auth-card .field-block{margin:0}
-.password-wrap{position:relative;display:flex;align-items:center}
-.password-wrap input{width:100%;padding-right:5.5rem}
-.password-toggle{position:absolute;right:.75rem;min-height:2rem;padding:0 .45rem;border-radius:var(--pill);color:var(--teal);font-size:.8rem;font-weight:700}
-.password-toggle:hover{background:var(--teal-soft)}
-.auth-links{display:flex;justify-content:flex-end;margin-top:-.35rem}
-.text-link{padding:.25rem 0;color:#72D7DF;font-size:.875rem;font-weight:650;text-decoration:underline;text-decoration-color:rgba(114,215,223,.45);text-underline-offset:3px}
-.text-link:hover{color:#B1F3F4}
-.auth-card .actions{margin-top:.25rem}
-.auth-card .actions .btn{flex:1}
-.confirm-password[hidden]{display:none}
-@media(max-width:360px){.profile-shortcut{font-size:.8rem;padding:0 .75rem}.hero{padding-top:2.7rem}}
-
-/* Dialogues de confirmation cohérents avec l’interface */
-.dialog-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:1.1rem;background:rgba(2,10,22,.76);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);animation:dialogFade .16s ease-out}
-.app-dialog{width:min(100%,28rem);padding:1.35rem;border:1px solid rgba(24,183,199,.25);border-radius:1.15rem;background:linear-gradient(155deg,#102744,#09182d);box-shadow:0 24px 70px rgba(0,0,0,.42);color:#F6F1E9}
-.app-dialog h2{margin:0 0 .65rem;font-size:1.18rem;line-height:1.3}
-.app-dialog p{margin:0;color:#B9C9D8;line-height:1.55;font-size:.94rem}
-.app-dialog .dialog-label{display:block;margin:.9rem 0 .4rem}
-.app-dialog input{width:100%;margin-top:.85rem}
-.dialog-actions{display:flex;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;margin-top:1.25rem}
-.dialog-actions .btn{min-width:7rem}
-.dialog-primary{background:linear-gradient(135deg,#18B7C7,#168B9A);color:#061729;border:1px solid #35D0D7}
-.dialog-primary:hover{filter:brightness(1.08);transform:translateY(-1px)}
-.app-dialog .btn.danger{background:#8F3440;color:#FFF4F0;border:1px solid #C85A67}
-@keyframes dialogFade{from{opacity:0}to{opacity:1}}
-@media(max-width:420px){.app-dialog{padding:1.1rem}.dialog-actions{display:grid;grid-template-columns:1fr 1fr}.dialog-actions .btn{min-width:0}}
+/* Laisser respirer le contenu sous le bouton principal fixe/sticky. */
+main[data-view="home"] .setup{padding-bottom:1rem}
+main[data-view="home"] .tools{gap:.6rem}
+main[data-view="home"] .tools .btn{flex:1 1 auto;min-height:2.8rem}
+main[data-view="home"] .dock{padding-bottom:calc(1rem + env(safe-area-inset-bottom));}
