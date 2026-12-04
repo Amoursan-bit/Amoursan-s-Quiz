@@ -457,19 +457,19 @@ function clearGameTimers(){gameTimers.forEach(clearTimeout);gameTimers=[]}
 let gameHistoryActive=false,ignoreGamePop=false;
 /* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
 async function commitPoints(){
- if(!G||G.saved)return;G.saved=true;
+ if(!G||G.saved||G.duel)return;G.saved=true;
  if(G.pts>0||G.best>0){ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt()}
 }
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
- if(!await uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
- gameHistoryActive=false;clearGameTimers();await commitPoints();
+ if(!await uiDialog({title:'Quitter la partie ?',message:G&&G.duel?'Tu quittes l’affrontement : ton score ne sera pas classé.':'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
+ gameHistoryActive=false;clearGameTimers();if(G&&G.duel&&typeof duelQuit==='function')duelQuit();await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;clearGameTimers();commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
+ uiDialog({title:'Quitter la partie ?',message:G&&G.duel?'Tu quittes l’affrontement : ton score ne sera pas classé.':'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;clearGameTimers();if(G&&G.duel&&typeof duelQuit==='function')duelQuit();commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
@@ -756,6 +756,7 @@ function home(){
  </section>
  <section class="setup">
   ${homeLbRow()}
+  ${typeof duelRow==='function'?duelRow():''}
   <div>
    <h2>Sources</h2>
    <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
@@ -774,7 +775,7 @@ function home(){
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
-  else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart());else if(b.id==='hl-open')go(leaderboardView)}
+  else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart());else if(b.id==='hl-open')go(leaderboardView);else if(b.id==='duel-open')go(()=>duelHome())}
  if(authSession&&!PROFILE)loadProfile().then(()=>{const b=app.dataset.view==='home'&&$('#account');if(b&&PROFILE)b.innerHTML=profileBtnInner()}).catch(()=>{});
  homeLbRefresh();
 }
@@ -905,14 +906,14 @@ function authView(){
 /* ----- Partie ----- */
 function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
- clearGameTimers();const[q,,src]=G.qs[G.i];G.done=false;let k=0;
+ clearGameTimers();const[q,,src]=G.qs[G.i];const CH=G.chrono??S.chrono;G.done=false;let k=0;
  app.dataset.view='game';
- document.documentElement.style.setProperty('--chrono',S.chrono+'s');
+ document.documentElement.style.setProperty('--chrono',CH+'s');
  const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
  app.innerHTML=`
  <div class="hud"><button class="game-back" id="gameBack" type="button" aria-label="Quitter la partie et revenir à l’accueil">${ICON.back}<span>Quitter</span></button><p class="pts"><b id="pt">${G.pts}</b><span>pts</span></p>${G.st>1?`<p class="streak">${ICON.flame}Série ×${G.st}</p>`:''}</div>
  <div class="prog" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="${G.qs.length}" aria-valuenow="${G.i}">${segs}</div>
- ${S.chrono?'<div class="tm" role="timer" aria-label="Temps restant"><i></i></div><span id="timeannounce" class="sr-only" aria-live="polite"></span>':''}
+ ${CH?'<div class="tm" role="timer" aria-label="Temps restant"><i></i></div><span id="timeannounce" class="sr-only" aria-live="polite"></span>':''}
  <div class="game-art" aria-hidden="true"><span class="art-index">${String(G.i+1).padStart(2,'0')}</span><span class="art-orbit"></span><span class="art-prism"></span><span class="art-satellite"></span></div>
  <div class="deck"><div class="shaker" id="sk"><div class="tilt"><div class="flipper" id="fp">
   <div class="face" id="cd"><div class="tag"><span>${esc(src)}</span><span>${G.i+1} / ${G.qs.length}</span></div>
@@ -924,22 +925,23 @@ function ask(){
  const inp=$('#a');G.t0=Date.now();
  // Sur mobile, attendre la fin de l’insertion du champ avant de demander le clavier.
  requestAnimationFrame(()=>setTimeout(()=>{if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}},90));
- if(S.chrono){gameTimer(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)gameTimer(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);gameTimer(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
+ if(CH){gameTimer(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},CH*1000);for(const sec of [10,5])if(CH>=sec)gameTimer(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(CH-sec)*1000);gameTimer(()=>{$('.tm')?.classList.add('hot')},Math.max(0,CH-5)*1000)}
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='gameBack'){leaveGame();return}if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
+ if(G.duel&&typeof duelOnAsk==='function')duelOnAsk();
 }
 async function verdict(val,skip,late){
  if(G.done)return;G.done=true;clearGameTimers();
- const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,left=S.chrono?Math.max(0,S.chrono-elapsed/1000):0;
+ const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,CH=G.chrono??S.chrono,left=CH?Math.max(0,CH-elapsed/1000):0;
  const block=new Set(G.qs.filter((_,i)=>i!==G.i).flatMap(x=>canonicals(x[1])));
  const good=!skip&&!late&&check(val,a,{block});let gain=0;
  if(good){G.ok++;G.st++;G.best=Math.max(G.best,G.st);gain=10+Math.floor(left/3)+(G.st>=3?G.st*2:0);G.pts+=gain;buzz(30)}
  else{G.st=0;G.miss.push({q,a,g:val.trim(),reason:late?'temps':skip?'passe':'faux'});buzz([60,40,60])}
- G.res[G.i]=good;
+ G.res[G.i]=good;if(G.duel&&typeof duelOnVerdict==='function')duelOnVerdict({skip,late,elapsed});
  const key=tokens(q).join(' '),old=REVIEW.find(x=>x.key===key)||{key,q,a,src:G.qs[G.i][2],box:0,due:0,lapses:0};
  old.q=q;old.a=a;old.src=G.qs[G.i][2];
  if(good){old.box=Math.min(5,old.box+1);old.due=Date.now()+[0,86400000,259200000,604800000,1814400000,5184000000][old.box]}else{old.box=0;old.due=Date.now();old.lapses++}
- await put('review',old);const ri=REVIEW.findIndex(x=>x.key===key);if(ri>=0)REVIEW[ri]=old;else REVIEW.push(old);
+ if(!G.duel){await put('review',old);const ri=REVIEW.findIndex(x=>x.key===key);if(ri>=0)REVIEW[ri]=old;else REVIEW.push(old)}
  const kind=good?'ok':late?'time':skip?'skip':'ko',word={ok:'Juste',time:'Temps écoulé',skip:'Passée',ko:'Faux'}[kind],icon={ok:ICON.check,ko:ICON.cross,skip:ICON.skip,time:ICON.time}[kind];
  const bk=$('#bk');bk.classList.add(good?'ok':'ko');
  const seg=document.querySelectorAll('.prog i')[G.i];if(seg)seg.className=good?'ok':'ko';
@@ -951,7 +953,7 @@ async function verdict(val,skip,late){
  if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){G.i++;G.i<G.qs.length?ask():end()}
+function next(){G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
 async function end(){clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
@@ -1271,7 +1273,7 @@ function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return 
 async function migrateLegacyData(){
  try{if(!localStorage.getItem('herbier-imports'))return;try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports')}catch(e){}
 }
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;HOMELB=null;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}TOMB=(await all('settings')).find(x=>x.key==='tombstones')?.value||{imports:{}};if(!TOMB.imports)TOMB.imports={};REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);authMode==='recovery'?authView():home();if(authSession)startupSync()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;HOMELB=null;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}TOMB=(await all('settings')).find(x=>x.key==='tombstones')?.value||{imports:{}};if(!TOMB.imports)TOMB.imports={};REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);authMode==='recovery'?authView():home();if(authSession)startupSync();if(authMode!=='recovery'&&typeof duelBoot==='function')duelBoot()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 /* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
    Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
 function syncLabel(){

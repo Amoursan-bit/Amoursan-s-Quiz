@@ -1363,3 +1363,26 @@ main[data-view="home"] .hl-row{flex-direction:row;align-items:center;justify-con
 .pl-stats b{display:block;color:#172A79;font:800 1.15rem/1 var(--font);font-variant-numeric:tabular-nums}
 .pl-stats small{color:#69728C;font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .aq-player .aq-dialog-actions{justify-content:center}
+
+/* ----- Mode Affrontement ----- */
+.duel-row-home{margin-top:.5rem}
+.duel-invite{margin-top:.75rem;padding:.6rem .9rem;border-radius:var(--r-md);background:var(--teal-soft);font-weight:600}
+.duel-code{margin:.75rem 0 .5rem;padding:1rem;border-radius:var(--r-lg);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);text-align:center}
+.duel-code small{display:block;color:var(--muted);font-size:.8125rem}
+.duel-code b{display:block;font:800 2.5rem/1.15 var(--font);letter-spacing:.28em;padding-left:.28em;font-variant-numeric:tabular-nums}
+.duel-h{margin:1.25rem 0 0}.duel-h span{color:var(--muted);font-weight:600;font-size:.875rem}
+.duel-opts{margin-top:1rem}
+.duel-list{list-style:none;margin:.75rem 0 0;padding:0;display:grid;gap:.5rem}
+.duel-row{display:flex;align-items:center;gap:.75rem;padding:.6rem .8rem;border-radius:var(--r-md);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.duel-row.me{background:var(--teal-soft);box-shadow:inset 0 0 0 1px rgba(24,183,199,.55)}
+.duel-who{flex:1;min-width:0;display:flex;flex-direction:column}
+.duel-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.duel-who em{font-style:normal;color:var(--muted);font-weight:500}
+.duel-who small,.duel-sc small{color:var(--muted);font-size:.75rem}
+.duel-rk{flex:none;width:1.5rem;text-align:center;font:800 1.1rem/1 var(--font);font-variant-numeric:tabular-nums}
+.duel-row.first .duel-rk{color:var(--orange)}
+.duel-sc{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums}
+.duel-sc b{font:800 1.25rem/1 var(--font)}
+.duel-countdown{flex:1;display:grid;place-content:center;gap:.5rem;text-align:center}
+.duel-countdown b{font:800 7rem/1 var(--font);color:var(--teal);font-variant-numeric:tabular-nums}
+.duel-live{margin:.35rem 0 0;font-size:.8125rem;color:var(--muted);text-align:center;min-height:1.2em}

@@ -3,7 +3,7 @@
   "private": true,
   "description": "Quiz de culture générale (site statique + Supabase pour les comptes).",
   "scripts": {
-    "test": "node tests/regles.test.js && node tests/fiabilite.test.js && node tests/pbc-regression.test.js && node tests/compte.test.js",
+    "test": "node tests/regles.test.js && node tests/fiabilite.test.js && node tests/pbc-regression.test.js && node tests/compte.test.js && node tests/duel.test.js",
     "vendor": "node scripts/vendor-libs.js",
     "clean-bank": "node scripts/clean-bank.js"
   }

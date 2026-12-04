@@ -10,6 +10,7 @@ Application de quiz installable (PWA). Elle fonctionne **sans compte** : tout re
 - `package.json` : `npm test` lance toutes les suites ; `tests/compte.test.js` couvre fusion de synchro, erreurs d'authentification, service worker et en-têtes.
 - `questions.js` : base unique `window.HERBIER`, autonome et ouvrable sans serveur.
 - `app.js` : moteur de correction, import et interface.
+- `duel.js` : mode Affrontement (salle, présence Realtime, classement). Chargé avant `app.js` par `boot.js`.
 - `style.css` : dessin et animations (expression Dark du kit Amoursan).
 - `fonts/` : DM Sans embarquée (variable, latin et latin étendu), pour que l’appli garde son apparence hors connexion.
 - `assets-amoursan-logo.png` : symbole A-ruban repris de la maquette de référence fournie par l’utilisateur (fond transparent).
@@ -106,6 +107,20 @@ Les préférences (tomes, listes cochées, nombre de questions et durée du chro
 - **Synchronisation** : IndexedDB reste la copie de travail ; le cloud reçoit une fusion (maximum des points, dernière révision, union des sessions). Les listes supprimées sont mémorisées 90 jours (« pierres tombales ») pour ne pas revenir depuis le cloud.
 - Messages d'erreur d'authentification traduits (`authErrorText`).
 - Confidentialité : écran dédié dans le menu (éditeur et contact dans `privacyView`).
+
+## Affrontement (2 à 8 joueurs)
+
+Accueil → « Affrontement » : on crée une partie (code de 5 caractères + lien `?duel=CODE` à copier ou partager) ou on rejoint avec un code. Pas besoin de compte : un pseudo suffit (le pseudo du compte est utilisé s'il existe).
+
+- **Questions** : tirées au hasard dans toute la base (tomes 1 à 9, sans les listes importées ni les énoncés qui renvoient à une photo), au lancement, par l'hôte. Tout le monde reçoit exactement les mêmes.
+- **Réglages de l'hôte** : 10 ou 20 questions, chrono de 15, 20 ou 30 s. Au moins 2 joueurs pour lancer ; plus de nouveaux joueurs une fois la partie lancée.
+- **Déroulement** : chacun joue à son rythme avec les règles et le barème habituels (bonus de vitesse et de série). Une ligne discrète montre l'avancement des autres.
+- **Classement** : points, puis, à égalité, temps total de réponse. Une question passée ou expirée compte pour le chrono complet. Un ex æquo parfait partage le rang.
+- **Départ d'un joueur** : il apparaît « parti » ; la partie continue pour les autres. Si l'hôte part après le lancement, rien ne change (les questions sont déjà chez chacun).
+- **Aucun effet sur la progression** : ni points, ni révisions, ni historique. Cela évite que deux comptes complices se gonflent le classement.
+- **Technique** : un canal Supabase Realtime public `duel-CODE`, utilisé uniquement pour la *présence* (aucune table, aucune migration, aucune règle RLS). Le service worker précharge `duel.js` ; `vercel.json` autorise `wss://…supabase.co` pour le jour où la CSP deviendra bloquante.
+- **À vérifier côté Supabase** : Realtime → Settings → l'accès public aux canaux doit être autorisé (« Allow public access »). L'offre gratuite limite le nombre de connexions simultanées.
+- **Limite connue** : la correction a lieu dans le navigateur de chaque joueur et les réponses sont dans `questions.js` ; un joueur technique peut donc tricher. Acceptable entre amis, à reprendre côté serveur avant tout classement public d'affrontements.
 
 ## Design et accessibilité
 

@@ -18,6 +18,7 @@
     .catch(function () { console.warn('Supabase indisponible : mode sans compte.'); })
     .then(function () { return load('supabase-config.js'); })
     .then(function () { return load('questions.js'); })
+    .then(function () { return load('duel.js'); })
     .then(function () { return load('app.js'); })
     .catch(function (e) {
       var app = document.getElementById('app');

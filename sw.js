@@ -1,5 +1,5 @@
 /* Cache hors-ligne de l'application. Aucun compte ni serveur applicatif. */
-const CACHE_NAME = 'amoursan-quiz-v38';
+const CACHE_NAME = 'amoursan-quiz-v39';
 /* Bibliothèques externes épinglées (jsDelivr) : mises en cache à la première utilisation pour rester disponibles hors connexion. */
 const CDN_CACHE = 'amoursan-cdn-v1';
 const CDN_FILES = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.81.1/dist/umd/supabase.js'];
@@ -9,6 +9,7 @@ const APP_FILES = [
   './style.css',
   './questions.js',
   './app.js',
+  './duel.js',
   './supabase-config.js',
   './boot.js',
   './register-sw.js',
