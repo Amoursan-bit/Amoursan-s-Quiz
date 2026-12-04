@@ -349,10 +349,10 @@ function imports(){return IM}async function saveSt(){await put('settings',{key:'
 
 /* Synchronisation du compte : IndexedDB reste la copie locale et fonctionne hors ligne.
    Le compte reçoit une fusion, jamais un remplacement aveugle des données locales. */
-let syncInFlight=null,lastSyncAt=null;
+let syncInFlight=null,lastSyncAt=null,syncAgain=false;
 async function syncAccountData(){
  if(!supabaseClient||!authSession?.user?.id)return {ok:false,offline:true};
- if(syncInFlight)return syncInFlight;
+ if(syncInFlight){syncAgain=true;return syncInFlight}
  syncInFlight=(async()=>{
   const userId=authSession.user.id;
   const [localImports,localReview,localSessions,settingsRows]=await Promise.all([all('imports'),all('review'),all('sessions'),all('settings')]);
@@ -371,7 +371,7 @@ async function syncAccountData(){
   for(const x of [...(cloud.review||[]),...localReview])if(x?.key){const old=mergedReview.get(x.key);if(!old||Number(x.due||0)>=Number(old.due||0)||Number(x.lapses||0)>Number(old.lapses||0))mergedReview.set(x.key,x)}
   const remoteStats=cloud.stats||{};
   const mergedStats={xp:Math.max(Number(localStats.xp||0),Number(remoteStats.xp||0),Number(remoteProgress.data?.xp||0)),best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress.data?.best_streak||0))};
-  const mergedPrefs=cloud.prefs||localPrefs;
+  const mergedPrefs=(cloud.prefs&&Number(cloud.prefs.updated||0)>Number(localPrefs.updated||0))||(cloud.prefs&&!localPrefs.updated&&!cloud.prefs.updated)?cloud.prefs:localPrefs;
   const snapshot={version:1,stats:mergedStats,prefs:mergedPrefs,imports:[...mergedImports.values()],review:[...mergedReview.values()]};
   const {error:settingsError}=await supabaseClient.from('user_settings').upsert({user_id:userId,settings:snapshot,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   if(settingsError)throw settingsError;
@@ -391,7 +391,9 @@ async function syncAccountData(){
   S.tomes=new Set(mergedPrefs.tomes||[]);S.ext=new Set((mergedPrefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=mergedPrefs.n||20;S.chrono=mergedPrefs.chrono??30;
   lastSyncAt=Date.now();return {ok:true,count:mergedSessions.length};
  })().catch(error=>{console.warn('Synchronisation Amoursan impossible :',error);return {ok:false,error}}).finally(()=>{syncInFlight=null});
- return syncInFlight;
+ const first=await syncInFlight;
+ if(syncAgain){syncAgain=false;return syncAccountData()}
+ return first;
 }
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
 let gameHistoryActive=false,ignoreGamePop=false;
@@ -434,7 +436,7 @@ const gaugeCircles=()=>`<svg viewBox="0 0 48 48" aria-hidden="true"><circle clas
 function burst(el){if(!el)return;const c=['#18B7C7','#F28B3C','#F6F1E9','#4F9CCB'];for(let i=0;i<14;i++){const node=document.createElement('i'),a=Math.random()*6.28,d=70+Math.random()*100;node.className='cf';node.style.cssText=`background:${c[i%4]};--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d-30}px;--z:${Math.random()*160}px;--r:${Math.random()*540}deg`;el.appendChild(node);setTimeout(()=>node.remove(),1000)}}
 
 function poolOf(){const out=BASE.filter(x=>S.tomes.has(x[0])).map(x=>[x[1],x[2],'Tome '+x[0]]);for(const x of IM)if(S.ext.has(x.id))out.push(...x.items.map(i=>[i[0],i[1],x.name]));const seen=new Map(),res=[];for(const x of out){const k=x[0];if(!seen.has(k)){seen.set(k,res.length);res.push(x)}else{const j=seen.get(k);if(!res[j][1].split(' / ').includes(x[1]))res[j][1]+=' / '+x[1]}}return res}
-async function settingsSave(){await put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono}});if(authSession)await syncAccountData()}
+async function settingsSave(){await put('settings',{key:'prefs',value:{tomes:[...S.tomes],ext:[...S.ext],n:S.n,chrono:S.chrono,updated:Date.now()}});if(authSession)await syncAccountData()}
 
 
 /* Scène d'accueil : le A flotte au-dessus d'une île dont la pousse monte dans son arche.
