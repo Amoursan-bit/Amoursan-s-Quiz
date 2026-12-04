@@ -1144,39 +1144,28 @@ main[data-view="game"] .back-face .ans small{
   opacity:1!important;
 }
 
-/* ---------- Dialogues natifs remplacés par des fenêtres intégrées ---------- */
-.aq-dialog-backdrop{
- position:fixed;inset:0;z-index:1000;display:grid;place-items:center;
- padding:1.25rem;background:rgba(5,14,32,.68);backdrop-filter:blur(7px);
- animation:aqFadeIn .16s ease-out;
+/* ---------- Finition UI : profil et dialogues intégrés ---------- */
+main[data-view="home"] .hero{position:relative;padding-top:2.7rem}
+main[data-view="home"] .profile-access{
+  position:absolute;top:.2rem;right:0;z-index:4;display:inline-flex;align-items:center;gap:.45rem;
+  min-height:2.45rem;padding:0 .95rem;border:1px solid rgba(23,42,121,.28);border-radius:999px;
+  background:#FFFCF5;color:#172A79;font-size:.82rem;font-weight:800;box-shadow:0 4px 12px rgba(23,42,121,.08)
 }
-.aq-dialog-backdrop.closing{opacity:0;transition:opacity .13s ease}
-.aq-dialog{
- width:min(100%,28rem);padding:1.5rem;border:1px solid rgba(37,183,193,.35);
- border-radius:1.35rem;background:#FFFCF5;color:#172A79;
- box-shadow:0 24px 80px rgba(2,10,30,.32);animation:aqDialogIn .2s cubic-bezier(.2,.8,.2,1);
-}
-.aq-dialog-mark{display:grid;place-items:center;width:2.65rem;height:2.65rem;margin-bottom:1rem;
- border-radius:50%;background:rgba(37,183,193,.16);color:#087E8B;font-size:1.35rem;font-weight:900}
-.aq-dialog:has(.btn.danger) .aq-dialog-mark{background:rgba(242,118,88,.14);color:#C6533E}
-.aq-dialog h2{margin:0 0 .55rem;color:#172A79;font-size:1.3rem;line-height:1.2}
-.aq-dialog p{margin:0;color:#59647D;line-height:1.55;white-space:pre-wrap}
-.aq-dialog textarea{display:block;width:100%;min-height:6rem;margin-top:1rem;padding:.8rem 1rem;
- border:1px solid rgba(23,42,121,.25);border-radius:.8rem;background:#FFF;color:#172A79;
- font:500 1rem/1.45 var(--font);resize:vertical}
-.aq-dialog textarea:focus{outline:3px solid rgba(37,183,193,.2);border-color:#25B7C1}
-.aq-dialog-hint{display:block;margin-top:.35rem;color:#69728C;font-size:.78rem}
-.aq-dialog-actions{display:flex;justify-content:flex-end;gap:.65rem;flex-wrap:wrap;margin-top:1.5rem}
-.aq-dialog-actions .btn{min-width:6.5rem;min-height:2.8rem;border-radius:999px}
-.aq-dialog-actions .dialog-primary{background:#172A79;color:#FFF9F0}
-.aq-dialog-actions .btn.danger{background:#C6533E;color:#fff;box-shadow:none}
-.aq-dialog-actions .btn.danger:hover{background:#A83E2D}
+main[data-view="home"] .profile-access::before{content:"◉";font-size:1rem;color:#F27658}
+main[data-view="home"] .profile-access:hover{background:#172A79;color:#FFF9F0}
+.aq-dialog-backdrop{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;padding:1.1rem;background:rgba(7,16,39,.66);backdrop-filter:blur(5px);animation:aqFadeIn .16s ease-out}
+.aq-dialog-backdrop.closing{opacity:0;transition:opacity .14s ease}
+.aq-dialog{width:min(100%,27rem);padding:1.45rem;border:1px solid rgba(23,42,121,.18);border-radius:1.35rem;background:#FFFCF5;color:#172A79;box-shadow:0 24px 70px rgba(0,0,0,.28);animation:aqDialogIn .2s cubic-bezier(.2,.9,.3,1)}
+.aq-dialog-mark{display:grid;place-items:center;width:2.35rem;height:2.35rem;margin-bottom:.8rem;border-radius:50%;background:rgba(27,158,170,.13);color:#168D99;font-size:1.25rem;font-weight:900}
+.aq-dialog:has(.btn.danger) .aq-dialog-mark{background:rgba(210,75,75,.12);color:#C33F46}
+.aq-dialog h2{margin:0 0 .65rem;color:#172A79;font-size:1.12rem;letter-spacing:0;text-transform:none}
+.aq-dialog h2::after{display:none}
+.aq-dialog p{color:#58627D;font-size:.94rem;line-height:1.55}
+.aq-dialog-input{display:block;width:100%;min-height:6rem;margin-top:1rem;padding:.8rem;border:1px solid rgba(23,42,121,.25);border-radius:.8rem;background:#F7F2E8;color:#172A79;font:inherit;resize:vertical}
+.aq-dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.65rem;margin-top:1.35rem}
+.aq-dialog .btn{min-height:2.7rem;border-radius:999px;background:#172A79;color:#FFF9F0}
+.aq-dialog .btn.ghost{background:transparent;color:#172A79;border:1px solid rgba(23,42,121,.25);box-shadow:none}
+.aq-dialog .btn.danger{background:#C7474D;color:white;border:0;box-shadow:none}
 @keyframes aqFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes aqDialogIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
-@media(max-width:480px){.aq-dialog{padding:1.25rem;border-radius:1.15rem}.aq-dialog-actions{display:grid;grid-template-columns:1fr 1fr}.aq-dialog-actions .btn{width:100%;padding-inline:.65rem}}
-
-/* Laisser respirer le contenu sous le bouton principal fixe/sticky. */
-main[data-view="home"] .setup{padding-bottom:1rem}
-main[data-view="home"] .tools{gap:.6rem}
-main[data-view="home"] .tools .btn{flex:1 1 auto;min-height:2.8rem}
-main[data-view="home"] .dock{padding-bottom:calc(1rem + env(safe-area-inset-bottom));}
+@media(max-width:380px){.aq-dialog{padding:1.15rem}.aq-dialog-actions{gap:.45rem}.aq-dialog .btn{padding:0 1rem}}

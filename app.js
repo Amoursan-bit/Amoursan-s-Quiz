@@ -333,20 +333,19 @@ async function readPdfText(file){
 
 /* ===== Application : données, état, interface ===== */
 const $=s=>document.querySelector(s),app=$('#app'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
-let supabaseClient=null, authSession=null, authMessage='';
-/* Dialogues intégrés : évite les boîtes natives du navigateur et garde le style du quiz. */
-function appDialog({title='Confirmation',message='',confirmText='Confirmer',cancelText='Annuler',danger=false,input=false,placeholder='',value=''}={}){
+/* Boîtes de dialogue intégrées : aucune confirmation native du navigateur. */
+function uiDialog({title='Confirmation',message='',kind='confirm',value='',placeholder='',confirmText, cancelText='Annuler',danger=false}={}){
  return new Promise(resolve=>{
-  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';overlay.innerHTML=`<section class="aq-dialog" role="dialog" aria-modal="true" aria-labelledby="aq-dialog-title"><div class="aq-dialog-mark">${danger?'!':'✦'}</div><h2 id="aq-dialog-title">${esc(title)}</h2><p>${esc(message)}</p>${input?`<label class="sr-only" for="aq-dialog-input">Description</label><textarea id="aq-dialog-input" maxlength="300" placeholder="${esc(placeholder)}">${esc(value)}</textarea><small class="aq-dialog-hint">Facultatif · 300 caractères maximum</small>`:''}<div class="aq-dialog-actions"><button type="button" class="btn ghost" data-dialog-cancel>${esc(cancelText)}</button><button type="button" class="btn ${danger?'danger':'dialog-primary'}" data-dialog-ok>${esc(confirmText)}</button></div></section>`;
-  document.body.append(overlay);const field=overlay.querySelector('#aq-dialog-input');let settled=false;
-  const finish=result=>{if(settled)return;settled=true;overlay.classList.add('closing');setTimeout(()=>overlay.remove(),130);document.removeEventListener('keydown',key);resolve(result)};
-  const key=e=>{if(e.key==='Escape')finish(null);if(e.key==='Enter'&&!input&&e.target.tagName!=='TEXTAREA'&&e.target.tagName!=='BUTTON'){e.preventDefault();finish(true)}};
-  overlay.addEventListener('click',e=>{if(e.target===overlay||e.target.closest('[data-dialog-cancel]'))finish(null);if(e.target.closest('[data-dialog-ok]'))finish(input?(field.value||''):true)});
-  document.addEventListener('keydown',key);(field||overlay.querySelector('[data-dialog-ok]')).focus();
+  const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';overlay.innerHTML=`<section class="aq-dialog" role="dialog" aria-modal="true" aria-labelledby="aq-dialog-title" aria-describedby="aq-dialog-message"><div class="aq-dialog-mark">${kind==='prompt'?'✎':danger?'!':'?'}</div><h2 id="aq-dialog-title">${esc(title)}</h2><p id="aq-dialog-message">${esc(message)}</p>${kind==='prompt'?`<textarea class="aq-dialog-input" maxlength="300" placeholder="${esc(placeholder)}">${esc(value)}</textarea>`:''}<div class="aq-dialog-actions">${kind==='alert'?`<button type="button" class="btn" data-result="ok">Compris</button>`:`<button type="button" class="btn ghost" data-result="cancel">${esc(cancelText)}</button><button type="button" class="btn ${danger?'danger':'primary'}" data-result="ok">${esc(confirmText||(kind==='prompt'?'Valider':'Confirmer'))}</button>`}</div></section>`;
+  document.body.appendChild(overlay);const field=overlay.querySelector('textarea');const finish=result=>{document.removeEventListener('keydown',key);overlay.classList.add('closing');setTimeout(()=>overlay.remove(),140);resolve(result)};
+  overlay.addEventListener('click',e=>{const b=e.target.closest('[data-result]');if(b){finish(b.dataset.result==='cancel'?(kind==='prompt'?null:false):(kind==='prompt'?field.value:true));}else if(e.target===overlay&&kind!=='alert')finish(kind==='prompt'?null:false)});
+  const key=e=>{if(e.key==='Escape'&&kind!=='alert'){finish(kind==='prompt'?null:false);document.removeEventListener('keydown',key)}if(e.key==='Enter'&&kind==='confirm'){finish(true);document.removeEventListener('keydown',key)}};document.addEventListener('keydown',key);
+  (field||overlay.querySelector('[data-result="ok"]'))?.focus();
  });
 }
 
+let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
+let supabaseClient=null, authSession=null, authMessage='';
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
 /* Nom de la base IndexedDB conservé tel quel : le changer ferait perdre les imports et l'historique existants. */
 const DBNAME='herbier';
@@ -416,14 +415,14 @@ async function commitPoints(){
 }
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
- if(!await appDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
+ if(!await uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
  gameHistoryActive=false;await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- appDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
+ uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
@@ -492,6 +491,7 @@ function home(){
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
+  <button class="profile-access" id="account" type="button" aria-label="Accéder au profil">${authSession?'Mon profil':'Connexion'}</button>
   ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
@@ -513,7 +513,7 @@ function home(){
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
-  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="account">${authSession?`Compte : ${esc(authSession.user.email||'Connecté')}`:'Connexion / compte'}</button><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
+  <nav class="tools" aria-label="Outils"><button class="btn ghost sm" id="imp">Importer</button><button class="btn ghost sm" id="community">Communauté</button><button class="btn ghost sm" id="manage">Gérer les listes</button><button class="btn ghost sm" id="history">Historique</button><button class="btn ghost sm" id="backup">Sauvegarde</button><button class="btn ghost sm" id="review">Réviser${due?` <span class="pill-n">${due}</span>`:' (0)'}</button></nav>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div>
  </section>`;
  const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
@@ -708,13 +708,13 @@ async function publishToggle(id,publish){
    if(!x.items.length||x.items.length>500){pubMessage='Une partie publique doit contenir de 1 à 500 fiches.';return}
    const bad=x.items.filter(i=>!validPair(i)).length;
    if(bad){pubMessage=bad+' fiche(s) sont vides ou trop longues (question 600 caractères max, réponse 300 max). Corrige-les avant de publier.';return}
-   const accepted=await appDialog({title:'Publier cette liste ?',message:'« '+title+' » · '+fiches(x.items.length)+'. Tout le monde pourra la voir et y jouer.',confirmText:'Continuer'});if(!accepted)return;
-   const description=((await appDialog({title:'Présenter ta liste',message:'Ajoute une courte description pour aider la communauté à comprendre son contenu.',confirmText:'Enregistrer',cancelText:'Sans description',input:true,placeholder:'Description (facultatif)'}))||'').trim().slice(0,300);
+   if(!await uiDialog({title:'Publier cette liste ?',message:'« '+title+' » · '+fiches(x.items.length)+'. Tout le monde pourra la voir et y jouer.',confirmText:'Continuer'}))return;
+   const entered=await uiDialog({title:'Présenter ta liste',message:'Ajoute une description pour aider la communauté à comprendre son contenu (facultatif).',kind:'prompt',placeholder:'Description (300 caractères maximum)',confirmText:'Publier'});
+   if(entered===null)return;const description=entered.trim().slice(0,300);
    const {data,error}=await supabaseClient.rpc('publish_public_game',{p_title:title,p_description:description,p_items:x.items});
    if(error)throw error;
    x.pubId=data;await put('imports',x);pubMessage='Liste publiée dans la communauté.';syncAccountData();
   }else{
-   const accepted=await appDialog({title:'Dépublier cette liste ?',message:'Elle ne sera plus visible dans la communauté. Ta copie personnelle sera conservée.',confirmText:'Dépublier',danger:true});if(!accepted)return;
    const {error}=await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId});
    if(error)throw error;
    delete x.pubId;await put('imports',x);pubMessage='Liste retirée des parties publiques.';syncAccountData();
@@ -788,7 +788,7 @@ function manageLists(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Gérer les listes</h1><p class="muted" id="pubmsg" role="status" aria-live="polite">${esc(pubMessage)}</p>${IM.map(x=>`<section class="item"><div class="head"><b>${esc(x.name)}</b><span>${fiches(x.items.length)}</span></div><input data-name="${esc(x.id)}" value="${esc(x.name)}" aria-label="Nom de la liste"><div class="actions"><button class="btn ghost sm" data-rename="${esc(x.id)}">Renommer</button><button class="btn ghost sm" data-export="${esc(x.id)}">Exporter JSON</button>${pubBtn(x)}<button class="btn danger sm" data-delete="${esc(x.id)}">Supprimer</button></div>${x.pubId?'<p class="muted">Publiée dans la communauté.</p>':''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune liste importée.</p>'}`;
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pub||b.dataset.unpub){b.disabled=true;await publishToggle(b.dataset.pub||b.dataset.unpub,!!b.dataset.pub);IM=await all('imports');manageLists();return}const x=IM.find(v=>v.id===b.dataset.rename||v.id===b.dataset.export||v.id===b.dataset.delete);
   if(b.dataset.rename){x.name=$(`[data-name="${x.id}"]`).value.trim()||x.name;await put('imports',x)}
-  if(b.dataset.delete&&await appDialog({title:'Supprimer cette liste ?',message:x.pubId?'Cette liste sera supprimée de tes listes et retirée des parties publiques.':'Cette liste sera définitivement supprimée de tes listes.',confirmText:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
+  if(b.dataset.delete&&await uiDialog({title:'Supprimer cette liste ?',message:x.pubId?'Cette liste sera supprimée de tes listes et retirée de la communauté. Cette action est définitive.':'Cette liste sera définitivement supprimée de tes listes.',confirmText:'Supprimer',danger:true})){if(x.pubId&&supabaseClient&&authSession){try{await supabaseClient.rpc('unpublish_public_game',{p_game_id:x.pubId})}catch(_){}}await del('imports',x.id);S.ext.delete(x.id);await settingsSave()}
   if(b.dataset.export){const blob=new Blob([JSON.stringify({name:x.name,items:x.items},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=x.name+'.json';a.click();URL.revokeObjectURL(u)}
   IM=await all('imports');if(b.id==='back')go(home);else manageLists()};
  $('#back').onclick=()=>go(home)
@@ -834,7 +834,7 @@ function backupView(){
   if(file.size>30*1024*1024)return msg('Fichier trop volumineux pour une sauvegarde.');
   let d;try{d=validateBackup(JSON.parse(await file.text()))}catch(err){return msg(err instanceof SyntaxError?'Fichier illisible (JSON invalide).':err.message)}
   const st=d.settings.find(x=>x.key==='stats');
-  if(!await appDialog({title:'Remplacer ta progression ?',message:`Le fichier contient ${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision et ${fmt(d.imports.length)} liste(s). Ta progression actuelle sera remplacée.`,confirmText:'Remplacer',danger:true}))return;
+  if(!await uiDialog({title:'Remplacer la progression ?',message:`Le fichier contient ${fmt(st?.value?.xp||0)} points, ${fmt(d.review.length)} fiches en révision et ${fmt(d.imports.length)} liste(s). Ta progression actuelle sera remplacée.`,confirmText:'Remplacer',danger:true}))return;
   try{await restoreBackup(d);msg('Sauvegarde restaurée. Rechargement…');setTimeout(()=>location.reload(),600)}catch(err){msg('Échec de la restauration, rien n’a été modifié : '+(err.message||err))}
  };
 }
@@ -843,7 +843,7 @@ function historyView(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
  $('#back').onclick=()=>go(home)
 }
-async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await appDialog({title:'Rien à réviser pour le moment',message:'Aucune fiche n’est arrivée à échéance. Reviens un peu plus tard !',confirmText:'Compris',cancelText:'Fermer'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
+async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await uiDialog({title:'Révision',message:'Aucune fiche à réviser pour le moment.',kind:'alert'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
 async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((_event,session)=>{authSession=session;if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
