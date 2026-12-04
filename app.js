@@ -712,13 +712,15 @@ function homeScene(){
 }
 
 /* ----- Accueil ----- */
+/* Bouton profil de l'accueil : avatar choisi par le joueur ; l'initiale ne sert que le temps que le profil se charge. */
+const profileBtnInner=()=>PROFILE?avatarHTML(PROFILE.avatar,PROFILE.pseudo):`<b>${esc(initialOf(authSession?.user?.email))}</b>`;
 function home(){
  const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,{L,into,need}=levelInfo(xp);
  app.dataset.view='home';
  app.innerHTML=`
  <section class="hero">
   <button class="menu-access" id="menu" type="button" aria-label="Ouvrir le menu" aria-haspopup="dialog">${ICON.menu}</button>
-  <button class="profile-access${authSession?' on':''}" id="account" type="button" aria-label="${authSession?'Mon profil':'Connexion'}" title="${authSession?'Mon profil':'Connexion'}">${authSession?`<b>${esc(initialOf(PROFILE?.pseudo||authSession.user?.email))}</b>`:ICON.user}</button>
+  <button class="profile-access${authSession?' on':''}" id="account" type="button" aria-label="${authSession?'Mon profil':'Connexion'}" title="${authSession?'Mon profil':'Connexion'}">${authSession?profileBtnInner():ICON.user}</button>
   ${homeScene()}
   <p class="kicker">Entraînement au génie en herbe</p>
   <h1 class="title"><span>Amoursan’s</span><span>Quiz</span></h1>
@@ -749,6 +751,7 @@ function home(){
   else if(d.n){S.n=+d.n;settingsSave();home()}
   else if(d.c!==undefined){S.chrono=+d.c;settingsSave();home()}
   else if(b.id==='account'){authMode=authMode==='recovery'?'recovery':'signin';go(authView)}else if(b.id==='menu')homeMenu();else if(b.id==='go')go(start);else if(b.id==='review')go(()=>reviewStart())}
+ if(authSession&&!PROFILE)loadProfile().then(()=>{const b=app.dataset.view==='home'&&$('#account');if(b&&PROFILE)b.innerHTML=profileBtnInner()}).catch(()=>{});
 }
 
 /* ----- Menu de l'accueil : les outils secondaires, rangés derrière le bouton en haut à gauche ----- */

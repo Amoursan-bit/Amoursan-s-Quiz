@@ -1337,3 +1337,7 @@ main[data-view="account"] .prof-head{gap:.85rem}
 .lb-empty{padding:1.2rem 1rem;color:#69728C;font-size:.9rem;text-align:center}
 .lb-foot{margin-top:1rem;font-size:.8rem}
 .prof-head .prof-hint{color:#B8442B;font-weight:600}
+
+/* Avatar dans le bouton profil de l'accueil */
+.profile-access .avatar{width:100%;height:100%;box-shadow:none}
+main[data-view="home"] .profile-access.on{overflow:hidden}
