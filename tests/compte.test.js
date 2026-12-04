@@ -72,4 +72,16 @@ const scan = ['app.js', 'index.html', 'boot.js', 'sw.js', 'supabase-config.js', 
 for (const f of scan) assert.doesNotMatch(read(f), /service_role|sb_secret_|eyJhbGciOi[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/, 'secret possible dans ' + f);
 assert.match(read('supabase-config.js'), /sb_publishable_/);
 
+// --- Anti-triche renforcé
+const sql6 = read('supabase/migrations/202612040006_anti_triche_renforce.sql');
+assert.ok(fs.existsSync(path.join(root, 'supabase/migrations/202612040004_anti_triche_et_signalements.sql')));
+assert.match(sql6, /MAX_XP_DAY\s+constant bigint := 25000/);
+assert.match(sql6, /MAX_FIRST\s+constant bigint := 50000/);
+assert.match(sql6, /MAX_POINTS_SESSION constant int := 4200/);
+assert.match(sql6, /revoke delete on public\.user_sessions/);
+assert.match(sql6, /trg_limit_profile_reports/);
+// Le plafond par partie doit couvrir le maximum théorique du jeu (50 questions, 20 pts de vitesse max, bonus de série 2×série dès 3).
+let theo = 0; for (let st = 1; st <= 50; st++) theo += 10 + 20 + (st >= 3 ? st * 2 : 0);
+assert.ok(theo <= 4200, 'plafond par partie trop bas : maximum théorique ' + theo);
+
 console.log('Compte : fusion, pierres tombales, erreurs FR, service worker, en-têtes et absence de secrets vérifiés.');
