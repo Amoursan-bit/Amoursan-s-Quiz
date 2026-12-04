@@ -756,8 +756,7 @@ function home(){
   </dl>
  </section>
  <section class="setup">
-  ${homeLbRow()}
-  ${typeof duelRow==='function'?duelRow():''}
+  <div class="home-duo">${homeLbRow()}${typeof duelRow==='function'?duelRow():''}</div>
   <div>
    <h2>Session</h2>
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>

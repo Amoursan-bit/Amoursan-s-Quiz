@@ -1405,3 +1405,21 @@ main[data-view="home"] .src-t{color:#172A79;font-size:.84rem;font-weight:800;let
 main[data-view="home"] .src-n{color:#F27658;font-size:.85rem;font-weight:800}
 main[data-view="home"] .src-fold[open]>summary{margin-bottom:.6rem}
 main[data-view="home"] .src-sub{margin:.8rem 0 .4rem;color:#69728C;font-size:.8rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+
+/* ----- Accueil compact : tout l'essentiel sans défiler ----- */
+main[data-view="home"] .home-stage{aspect-ratio:2.3;background-position:50% 42%}
+main[data-view="home"] .rule{display:none}
+main[data-view="home"] .title{min-height:0;margin-bottom:0}
+main[data-view="home"] .hero .kicker{margin-top:.5rem}
+main[data-view="home"] .stats{margin:.45rem 0 0;padding:.4rem 0}
+main[data-view="home"] .stats::before{display:none}
+main[data-view="home"] .stats>div{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:.1rem;padding-top:0;padding-bottom:0}
+main[data-view="home"] .stats dd{font-size:1.3rem;line-height:1.1;margin:0}
+main[data-view="home"] .stats dt{font-size:.72rem;letter-spacing:.05em;line-height:1.15;margin:0}
+main[data-view="home"] .home-duo{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+main[data-view="home"] .home-duo .hl-row,main[data-view="home"] .home-duo .duel-row-home{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:.4rem;min-height:5.6rem;margin-top:0;padding:.7rem .8rem}
+main[data-view="home"] .home-duo .hl-go{display:none}
+main[data-view="home"] .home-duo .hl-txt{width:100%;flex:none}
+main[data-view="home"] .home-duo .hl-txt b{font-size:.92rem;line-height:1.15}
+main[data-view="home"] .home-duo .hl-txt small{white-space:normal;overflow:visible;font-size:.76rem;line-height:1.25}
+main[data-view="home"] .home-duo .hl-faces .avatar,main[data-view="home"] .home-duo .hl-faces .hl-ph{width:1.5rem;height:1.5rem}
