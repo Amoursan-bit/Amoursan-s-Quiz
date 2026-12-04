@@ -105,7 +105,7 @@ Les préférences (tomes, listes cochées, nombre de questions et durée du chro
 - La clé `publishableKey` de `supabase-config.js` est publique par conception ; la sécurité repose sur les politiques RLS (voir `supabase/audit_rls.sql`). Ne jamais mettre de clé `service_role` dans le dépôt.
 - **Synchronisation** : IndexedDB reste la copie de travail ; le cloud reçoit une fusion (maximum des points, dernière révision, union des sessions). Les listes supprimées sont mémorisées 90 jours (« pierres tombales ») pour ne pas revenir depuis le cloud.
 - Messages d'erreur d'authentification traduits (`authErrorText`).
-- Confidentialité : écran dédié dans le menu, à compléter avec ton contact (`[À COMPLÉTER]` dans `privacyView`).
+- Confidentialité : écran dédié dans le menu (éditeur et contact dans `privacyView`).
 
 ## Design et accessibilité
 
