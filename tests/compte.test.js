@@ -84,4 +84,6 @@ assert.match(sql6, /trg_limit_profile_reports/);
 let theo = 0; for (let st = 1; st <= 50; st++) theo += 10 + 20 + (st >= 3 ? st * 2 : 0);
 assert.ok(theo <= 4200, 'plafond par partie trop bas : maximum théorique ' + theo);
 
+assert.doesNotMatch(app, /À COMPLÉTER/, 'l’écran Confidentialité contient encore un champ à compléter');
+
 console.log('Compte : fusion, pierres tombales, erreurs FR, service worker, en-têtes et absence de secrets vérifiés.');
