@@ -402,7 +402,7 @@ function dbOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(DBNAME,1);
 function all(store){return new Promise((ok,no)=>{const r=DB.transaction(store).objectStore(store).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).put(v);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
-function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0)}
+function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession)await syncAccountData()}
 
 /* Synchronisation du compte : IndexedDB reste la copie locale et fonctionne hors ligne.
    Le compte reçoit une fusion, jamais un remplacement aveugle des données locales. */
@@ -901,18 +901,7 @@ function authView(){
   loadProfile().then(()=>{if(app.dataset.view==='account')refreshHead()}).catch(()=>{if(app.dataset.view==='account')refreshHead()});
   if($('#prof-review'))$('#prof-review').onclick=()=>go(()=>reviewStart());
   $('#prof-lb').onclick=()=>go(leaderboardView);
-  $('#signout').onclick=async()=>{
-   const button=$('#signout');if(!button||button.disabled)return;
-   button.disabled=true;button.textContent='Déconnexion en cours…';msg('Déconnexion en cours…');
-   try{
-    const {error}=await supabaseClient.auth.signOut({scope:'local'});
-    if(error)throw error;
-    authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';authKind='';go(home);
-   }catch(error){
-    button.disabled=false;button.textContent='Se déconnecter';
-    msg('Déconnexion impossible : '+authErrorText(error,error.message),'err');
-   }
-  };
+  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+authErrorText(error,error.message),'err');authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';authKind='';go(home)};
   $('#delacc').onclick=async()=>{
    if(!await uiDialog({title:'Supprimer ton compte ?',message:'Ton compte, ton pseudo, ta place au classement et les données synchronisées (progression, historique, listes publiées) seront effacés définitivement. Les données déjà présentes sur cet appareil restent en local.',confirmText:'Supprimer définitivement',danger:true}))return;
    msg('Suppression du compte…');
@@ -934,16 +923,9 @@ function authView(){
   busy(true);msg('Connexion…');
   const {data,error}=await supabaseClient.auth.signInWithPassword(c);
   if(error){busy(false);const t=authErrorText(error,error.message);return /incorrect/.test(t)?fieldErr('auth-password',t):msg('Connexion impossible : '+t,'err')}
-  authSession=data.session;authPwDraft='';authMode='signin';
-  authMessage='Connexion réussie. Synchronisation en arrière-plan…';authKind='ok';go(home);
-  syncAccountData().then(synced=>{
-   if(app.dataset.view==='home'&&authSession?.user?.id===data.session?.user?.id){
-    authMessage=synced.ok?'Compte synchronisé ✓':'Connexion réussie. Synchronisation à relancer.';
-    authKind=synced.ok?'ok':'';
-    home();
-   }
-  }).catch(error=>console.warn('Synchronisation après connexion :',error));
- }}
+  authSession=data.session;authPwDraft='';msg('Connexion réussie ✓ Synchronisation…','ok');
+  const synced=await syncAccountData();authMode='signin';
+  doneThenHome(synced.ok?'Connexion réussie ! Tes données sont synchronisées.':'Connexion réussie. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible'),synced.ok?1300:2800)}}
  else if(mode==='signup'){submit.onclick=async()=>{
   const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);
   authPseudoDraft=pseudo;authEmailDraft=c.email;
@@ -1037,7 +1019,7 @@ async function end(){clearGameTimers();
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
  const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
- SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
+ SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);if(authSession)await syncAccountData();
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
  <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
@@ -1045,7 +1027,6 @@ async function end(){clearGameTimers();
  ${misses.length?`<h2>À revoir</h2><ol class="miss">${misses.map(m=>`<li><span class="mq">${esc(m.q)}</span><b>${esc(pretty(m.a))}</b>${otherForms(m.a)?`<small>${esc(otherForms(m.a))}</small>`:''}<span class="why">${esc(m.reason)}</span></li>`).join('')}</ol><div class="row"><button class="btn" id="retry">Rejouer les ratées</button></div>`:'<p class="summary">Sans faute.</p>'}
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
- if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0);
 }
 
 /* Word → texte pour le parseur. Les tableaux « Pt | Question | Réponse » deviennent une ligne « Question Réponse : … »
@@ -1249,37 +1230,26 @@ function playerCard(r,period){
  const first=overlay.querySelector('[data-r="close"]');if(first)first.focus();
 }
 
-/* ----- Classement : cache court, affichage immédiat et actualisation discrète ----- */
+/* ----- Classement : semaine en cours (remise à zéro le lundi) ou meilleure semaine de chaque joueur ----- */
 let lbState={period:'week'};
-const LB_CACHE_TTL=90*1000,LB_CACHE=new Map(),LB_PENDING=new Map();
-async function leaderboardLoad(period,{force=false}={}){
- if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet.');
- const cached=LB_CACHE.get(period);
- if(!force&&cached&&Date.now()-cached.at<LB_CACHE_TTL)return cached.rows;
- if(LB_PENDING.has(period))return LB_PENDING.get(period);
- const request=(async()=>{
-  let timer,controller;
-  try{
-   controller=typeof AbortController!=='undefined'?new AbortController():null;
-   let query=period==='all'?supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
-   if(controller&&typeof query.abortSignal==='function')query=query.abortSignal(controller.signal);
-   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(new Error('Le serveur met trop de temps à répondre. Réessaie dans un instant.'))},10000)});
-   const {data,error}=await Promise.race([query,timeout]);
-   if(error)throw error;
-   /* Une semaine ne peut pas dépasser les points cumulés du joueur. Corrige les incohérences historiques côté affichage. */
-   const rows=(data||[]).map(r=>({...r,points:Number.isFinite(Number(r.xp))?Math.min(Number(r.points)||0,Math.max(0,Number(r.xp))):Number(r.points)||0}));
-   LB_CACHE.set(period,{at:Date.now(),rows});
-   return rows;
-  }finally{clearTimeout(timer);LB_PENDING.delete(period)}
- })();
- LB_PENDING.set(period,request);return request;
+async function leaderboardLoad(period){
+ if(!supabaseClient)throw new Error('Connexion indisponible. Vérifie ta connexion Internet puis recharge la page.');
+ /* « week » : points de la semaine en cours. « all » : meilleure semaine de chaque joueur.
+    On trie aussi côté client : le rang renvoyé par le serveur ne doit jamais faire passer
+    un joueur ayant moins de points devant un joueur qui en a davantage. */
+ const {data,error}=period==='all'?await supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):await supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
+ if(error)throw error;
+ return (data||[]).map((r,i)=>({...r,_sourceOrder:i})).sort((a,b)=>{
+  const diff=(Number(b.points)||0)-(Number(a.points)||0);
+  return diff||((Number(a.rank)||a._sourceOrder+1)-(Number(b.rank)||b._sourceOrder+1))||a._sourceOrder-b._sourceOrder;
+ }).map((r,i)=>{const {_sourceOrder,...row}=r;return {...row,rank:i+1}});
 }
 function leaderboardView(){
  app.dataset.view='leaderboard';
- const st=lbState,cached=LB_CACHE.get(st.period);let rows=cached?.rows||null;
+ const st=lbState;let rows=null;
  app.innerHTML=`${backBtn()}<h1 class="page-title">Classement</h1>
  <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Meilleure semaine']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
- <p class="muted" id="lbmsg" role="status" aria-live="polite">${rows?'':'Chargement du classement…'}</p>
+ <p class="muted" id="lbmsg" role="status" aria-live="polite"></p>
  <ol class="lb" id="lblist"></ol>
  <p class="muted lb-foot" id="lbfoot"></p>`;
  const draw=()=>{
@@ -1290,16 +1260,14 @@ function leaderboardView(){
   const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':' Ce classement compte la meilleure semaine de chaque joueur (du lundi au dimanche, heure de Paris).';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
- draw();
- const refresh=async(force=false)=>{try{const fresh=await leaderboardLoad(st.period,{force});if(app.dataset.view!=='leaderboard'||lbState.period!==st.period)return;rows=fresh;const msg=$('#lbmsg');if(msg)msg.textContent='';draw()}catch(e){const msg=$('#lbmsg');if(msg)msg.innerHTML=(rows?'Actualisation impossible. Données précédentes conservées.':'Chargement impossible : '+esc(e.message||e))+' <button type="button" class="btn ghost sm" id="lbretry">Réessayer</button>';if(rows===null){rows=[];draw()}}};
+ const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
  $('#back').onclick=()=>go(home);
  app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView();return}
-  if(b.id==='lbretry'){refresh(true);return}
-  if(b.dataset.pf!==undefined){if(rows?.[+b.dataset.pf])playerCard(rows[+b.dataset.pf],st.period);return}
+  if(b.dataset.pf!==undefined){playerCard(rows[+b.dataset.pf],st.period);return}
   if(b.dataset.report)await reportPseudo(b.dataset.report,b.dataset.name);
  };
  if(authSession&&!PROFILE)loadProfile().then(draw).catch(()=>{});
- if(!cached||Date.now()-cached.at>=LB_CACHE_TTL)refresh(!cached);
+ load();
 }
 
 function manageLists(){
