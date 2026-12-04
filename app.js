@@ -402,7 +402,7 @@ function dbOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(DBNAME,1);
 function all(store){return new Promise((ok,no)=>{const r=DB.transaction(store).objectStore(store).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).put(v);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
-function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession)await syncAccountData()}
+function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0)}
 
 /* Synchronisation du compte : IndexedDB reste la copie locale et fonctionne hors ligne.
    Le compte reçoit une fusion, jamais un remplacement aveugle des données locales. */
@@ -901,7 +901,18 @@ function authView(){
   loadProfile().then(()=>{if(app.dataset.view==='account')refreshHead()}).catch(()=>{if(app.dataset.view==='account')refreshHead()});
   if($('#prof-review'))$('#prof-review').onclick=()=>go(()=>reviewStart());
   $('#prof-lb').onclick=()=>go(leaderboardView);
-  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+authErrorText(error,error.message),'err');authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';authKind='';go(home)};
+  $('#signout').onclick=async()=>{
+   const button=$('#signout');if(!button||button.disabled)return;
+   button.disabled=true;button.textContent='Déconnexion en cours…';msg('Déconnexion en cours…');
+   try{
+    const {error}=await supabaseClient.auth.signOut({scope:'local'});
+    if(error)throw error;
+    authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';authKind='';go(home);
+   }catch(error){
+    button.disabled=false;button.textContent='Se déconnecter';
+    msg('Déconnexion impossible : '+authErrorText(error,error.message),'err');
+   }
+  };
   $('#delacc').onclick=async()=>{
    if(!await uiDialog({title:'Supprimer ton compte ?',message:'Ton compte, ton pseudo, ta place au classement et les données synchronisées (progression, historique, listes publiées) seront effacés définitivement. Les données déjà présentes sur cet appareil restent en local.',confirmText:'Supprimer définitivement',danger:true}))return;
    msg('Suppression du compte…');
@@ -923,9 +934,16 @@ function authView(){
   busy(true);msg('Connexion…');
   const {data,error}=await supabaseClient.auth.signInWithPassword(c);
   if(error){busy(false);const t=authErrorText(error,error.message);return /incorrect/.test(t)?fieldErr('auth-password',t):msg('Connexion impossible : '+t,'err')}
-  authSession=data.session;authPwDraft='';msg('Connexion réussie ✓ Synchronisation…','ok');
-  const synced=await syncAccountData();authMode='signin';
-  doneThenHome(synced.ok?'Connexion réussie ! Tes données sont synchronisées.':'Connexion réussie. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible'),synced.ok?1300:2800)}}
+  authSession=data.session;authPwDraft='';authMode='signin';
+  authMessage='Connexion réussie. Synchronisation en arrière-plan…';authKind='ok';go(home);
+  syncAccountData().then(synced=>{
+   if(app.dataset.view==='home'&&authSession?.user?.id===data.session?.user?.id){
+    authMessage=synced.ok?'Compte synchronisé ✓':'Connexion réussie. Synchronisation à relancer.';
+    authKind=synced.ok?'ok':'';
+    home();
+   }
+  }).catch(error=>console.warn('Synchronisation après connexion :',error));
+ }}
  else if(mode==='signup'){submit.onclick=async()=>{
   const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);
   authPseudoDraft=pseudo;authEmailDraft=c.email;
@@ -1019,7 +1037,7 @@ async function end(){clearGameTimers();
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
  const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
- SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);if(authSession)await syncAccountData();
+ SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
  <div class="result"><div class="big-gauge" style="--v:${pc*100}" role="img" aria-label="${G.ok} bonnes réponses sur ${n}">${gaugeCircles()}<span class="num">${G.ok}<small> / ${n}</small></span></div>
@@ -1027,6 +1045,7 @@ async function end(){clearGameTimers();
  ${misses.length?`<h2>À revoir</h2><ol class="miss">${misses.map(m=>`<li><span class="mq">${esc(m.q)}</span><b>${esc(pretty(m.a))}</b>${otherForms(m.a)?`<small>${esc(otherForms(m.a))}</small>`:''}<span class="why">${esc(m.reason)}</span></li>`).join('')}</ol><div class="row"><button class="btn" id="retry">Rejouer les ratées</button></div>`:'<p class="summary">Sans faute.</p>'}
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
+ if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0);
 }
 
 /* Word → texte pour le parseur. Les tableaux « Pt | Question | Réponse » deviennent une ligne « Question Réponse : … »
