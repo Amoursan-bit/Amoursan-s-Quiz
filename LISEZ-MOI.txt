@@ -1,6 +1,6 @@
 AMOURSAN'S QUIZ - MISE À JOUR PROFIL, CLASSEMENT ET COMPTE
 
-1) Supabase > SQL Editor > New query : colle le contenu de 202612040001_profils_classement.sql puis RUN.
+1) Supabase > SQL Editor > New query : colle le contenu de 202612040002_profils_classement.sql puis RUN.
    (À faire en premier : l'appli en a besoin pour les pseudos et le classement.)
 
 2) Dans le dépôt GitHub, remplace app.js, style.css et sw.js par ceux de cette archive.
@@ -9,8 +9,8 @@ AMOURSAN'S QUIZ - MISE À JOUR PROFIL, CLASSEMENT ET COMPTE
 
 3) Valide le commit. Vercel redéploie tout seul. Recharge l'appli deux fois (la première met à jour le cache).
 
-4) Les comptes existants reçoivent automatiquement un pseudo « Graine1234 » à la première connexion.
-   Chacun le change dans Mon compte > Modifier.
+4) Les comptes existants gardent leur pseudo généré (joueur_xxxxxxxxxx) jusqu'à ce que le joueur le change
+   dans Mon compte > Modifier.
 
 Nouveautés : pseudo obligatoire à l'inscription (unique, e-mail jamais montré), avatars prédéfinis,
 classement de la semaine et depuis le début, auteur affiché sur les listes de la communauté,

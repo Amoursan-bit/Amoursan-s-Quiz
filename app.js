@@ -496,16 +496,18 @@ function pseudoError(raw){
  return '';
 }
 const randomPseudo=()=>'Graine'+(1000+Math.floor(Math.random()*9000));
-const PROFILE_COLS='user_id,pseudo,avatar,show_in_leaderboard';
-let PROFILE=null,profileLoading=null,profileProblem='';
+const PROFILE_COLS='id,username,avatar,show_in_leaderboard';
+const toProfile=r=>r?{user_id:r.id,pseudo:r.username,avatar:r.avatar||'graine',show_in_leaderboard:r.show_in_leaderboard!==false}:null;
+let PROFILE=null,profileLoading=null,profileProblem='',pseudoAppliedFor=null;
 /* Vrai si le pseudo est libre. Si la fonction SQL n'existe pas encore, la contrainte d'unicité de la base tranchera. */
 async function pseudoFree(p){
  if(!supabaseClient)return true;
  const {data,error}=await supabaseClient.rpc('pseudo_available',{p_pseudo:cleanPseudo(p)});
  return error?true:data!==false;
 }
-/* Charge le profil du compte. S'il n'existe pas encore (compte créé avant cette version, ou inscription avec confirmation par e-mail),
-   il est créé avec le pseudo choisi à l'inscription, sinon avec un pseudo généré (« Graine1234 ») que le joueur peut changer. */
+/* Charge le profil du compte (table profiles : id, username, avatar, show_in_leaderboard).
+   Le déclencheur de la base crée la ligne à l'inscription avec un pseudo généré (« joueur_a1b2c3d4e5 »).
+   Si le joueur a choisi un pseudo à l'inscription, il est appliqué ici, une seule fois, tant que le pseudo est encore celui généré. */
 async function loadProfile(force=false){
  if(!supabaseClient||!authSession?.user?.id){PROFILE=null;return null}
  const uid=authSession.user.id;
@@ -513,28 +515,33 @@ async function loadProfile(force=false){
  if(profileLoading)return profileLoading;
  profileLoading=(async()=>{
   try{
-   const found=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('user_id',uid).maybeSingle();
+   const found=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('id',uid).maybeSingle();
    if(found.error)throw found.error;
-   if(found.data){PROFILE=found.data;profileProblem='';return PROFILE}
-   const meta=authSession.user.user_metadata||{};
-   let wanted=cleanPseudo(meta.pseudo);const avatar=AVATARS.some(a=>a.id===meta.avatar)?meta.avatar:'graine';
-   if(!wanted||pseudoError(wanted))wanted=randomPseudo();
-   for(let i=0;i<6;i++){
-    const ins=await supabaseClient.from('profiles').insert({user_id:uid,pseudo:wanted,avatar}).select(PROFILE_COLS).single();
-    if(!ins.error){PROFILE=ins.data;profileProblem='';return PROFILE}
-    if(ins.error.code!=='23505')throw ins.error;
-    const again=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('user_id',uid).maybeSingle();
-    if(again.data){PROFILE=again.data;profileProblem='';return PROFILE}
-    wanted=randomPseudo();
+   let row=found.data;
+   if(!row){
+    /* Filet de sécurité : normalement le déclencheur a déjà créé la ligne. */
+    const ins=await supabaseClient.from('profiles').insert({id:uid,username:'joueur_'+uid.replace(/-/g,'').slice(0,10)}).select(PROFILE_COLS).single();
+    if(ins.error){const again=await supabaseClient.from('profiles').select(PROFILE_COLS).eq('id',uid).maybeSingle();if(again.data)row=again.data;else throw ins.error}
+    else row=ins.data;
    }
-   throw new Error('Profil impossible à créer.');
+   const meta=authSession.user.user_metadata||{},wanted=cleanPseudo(meta.pseudo);
+   if(wanted&&pseudoAppliedFor!==uid&&/^joueur_[0-9a-f]{10}$/.test(row.username)&&!pseudoError(wanted)){
+    pseudoAppliedFor=uid;
+    const up=await supabaseClient.from('profiles').update({username:wanted,avatar:AVATARS.some(a=>a.id===meta.avatar)?meta.avatar:'graine',updated_at:new Date().toISOString()}).eq('id',uid).select(PROFILE_COLS).single();
+    if(!up.error)row=up.data; /* pseudo pris entre-temps : il garde le pseudo généré et pourra le changer lui-même */
+   }
+   PROFILE=toProfile(row);profileProblem='';return PROFILE;
   }catch(e){profileProblem=e?.message||'indisponible';throw e}
  })().finally(()=>{profileLoading=null});
  return profileLoading;
 }
 async function saveProfile(patch){
- const {data,error}=await supabaseClient.from('profiles').update({...patch,updated_at:new Date().toISOString()}).eq('user_id',authSession.user.id).select(PROFILE_COLS).single();
- if(error)throw error;PROFILE=data;return data;
+ const row={updated_at:new Date().toISOString()};
+ if(patch.pseudo!==undefined)row.username=patch.pseudo;
+ if(patch.avatar!==undefined)row.avatar=patch.avatar;
+ if(patch.show_in_leaderboard!==undefined)row.show_in_leaderboard=patch.show_in_leaderboard;
+ const {data,error}=await supabaseClient.from('profiles').update(row).eq('id',authSession.user.id).select(PROFILE_COLS).single();
+ if(error)throw error;PROFILE=toProfile(data);return PROFILE;
 }
 const profileErrorText=e=>e?.code==='23505'?'Ce pseudo est déjà pris.':e?.code==='23514'?'Ce pseudo n’est pas valide.':'Enregistrement impossible : '+(e?.message||'réessaie plus tard.');
 /* Fenêtre « Mon profil public » : pseudo, avatar prédéfini, présence au classement. Résout true si enregistré. */
@@ -687,7 +694,7 @@ function rateOf(a){const g=a.reduce((n,x)=>n+(x.score||0),0),t=a.reduce((n,x)=>n
 function profHead(email){
  const since=authSession?.user?.created_at?new Date(authSession.user.created_at).toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
  const name=PROFILE?PROFILE.pseudo:(profileProblem?'Profil indisponible':'Chargement…');
- return `${avatarHTML(PROFILE?.avatar||'graine',PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small></div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
+ return `${avatarHTML(PROFILE?.avatar||'graine',PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small>${PROFILE&&/^joueur_[0-9a-f]{10}$/.test(PROFILE.pseudo)?'<small class="prof-hint">Choisis ton pseudo avec « Modifier ».</small>':''}</div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
 }
 function profileBody(email){
  const xp=ST.xp||0,{L,into,need}=levelInfo(xp),t=tierOf(L),nt=nextTier(L);
@@ -955,7 +962,7 @@ async function communityLoad(q){
  if(t)req=req.ilike('title','%'+t+'%');
  const {data,error}=await req;if(error)throw error;
  const rows=data||[],ids=[...new Set(rows.map(g=>g.author_id).filter(Boolean))],authors={};
- if(ids.length){const pr=await supabaseClient.from('profiles').select('user_id,pseudo,avatar').in('user_id',ids);if(!pr.error)for(const r of pr.data||[])authors[r.user_id]=r}
+ if(ids.length){const pr=await supabaseClient.from('profiles').select('id,username,avatar').in('id',ids);if(!pr.error)for(const r of pr.data||[])authors[r.id]={pseudo:r.username,avatar:r.avatar}}
  return rows.map(g=>({...g,owner_id:g.author_id,item_count:g.question_count,author:authors[g.author_id]||null}));
 }
 async function communityItems(id){
