@@ -346,7 +346,7 @@ function uiDialog({title='Confirmation',message='',kind='confirm',value='',place
 }
 
 let BASE=window.HERBIER||[],IM=[],ST={},REVIEW=[],SESS=[],DB;
-let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='', authPseudoDraft='';
+let supabaseClient=null, authSession=null, authMessage='', authEmailDraft='', authPseudoDraft='', authPwDraft='', authPw2Draft='', authKind='', privacyReturn='';
 /* Mode de l'écran de compte : signin | signup | forgot | recovery. Le lien de réinitialisation arrive avec type=recovery dans l'adresse ; on le lit avant que Supabase ne la nettoie. */
 let authMode=/(^|[#&?])type=recovery\b/.test(location.hash+location.search)?'recovery':'signin';
 try{if(window.supabase?.createClient&&window.AMOURSAN_SUPABASE?.url&&window.AMOURSAN_SUPABASE?.publishableKey){supabaseClient=window.supabase.createClient(window.AMOURSAN_SUPABASE.url,window.AMOURSAN_SUPABASE.publishableKey);}}catch(e){console.warn('Supabase indisponible :',e)}
@@ -810,6 +810,7 @@ function homeMenu(){
 
 /* ----- Confidentialité ----- */
 function privacyView(){
+ const backTo=privacyReturn;privacyReturn='';
  app.dataset.view='privacy';
  app.innerHTML=`${backBtn()}<h1 class="page-title">Confidentialité</h1>
  <section class="item"><h2>Sans compte</h2><p class="muted">Tout reste dans ton navigateur (IndexedDB) : progression, révisions, historique et listes importées. Rien n’est envoyé à un serveur, et tes fichiers importés ne quittent pas ton appareil.</p></section>
@@ -817,7 +818,7 @@ function privacyView(){
  <section class="item"><h2>Qui voit quoi</h2><p class="muted">Le site est hébergé par Vercel, les données de compte par Supabase, et certaines bibliothèques sont chargées depuis jsDelivr (ton adresse IP est alors visible de ces services, comme pour tout site web). Aucun traceur publicitaire ni outil de mesure d’audience n’est utilisé.</p></section>
  <section class="item"><h2>Tes droits</h2><p class="muted">Tu peux à tout moment modifier ton pseudo et ton avatar (Mon compte), exporter tes données (Sauvegarde) et supprimer définitivement ton compte et ses données synchronisées (Mon compte → Supprimer). Les données sont conservées tant que ton compte existe. Pour toute autre demande (accès, rectification, effacement), contacte l’éditeur au <b>+229 01 91 68 13 63</b>.</p></section>
  <section class="item"><h2>Éditeur</h2><p class="muted">Amoursan’s Quiz — <b>Amoursan</b>.</p></section>`;
- $('#back').onclick=()=>go(home);
+ $('#back').onclick=()=>go(backTo==='auth'?authView:home);
 }
 /* ----- Compte Supabase : connexion, inscription, mot de passe oublié ----- */
 function rateOf(a){const g=a.reduce((n,x)=>n+(x.score||0),0),t=a.reduce((n,x)=>n+(x.score||0)+((x.misses||[]).length),0);return t?g/t*100:null}
@@ -847,8 +848,8 @@ function profileBody(email){
   <p class="prof-note">Après ${esc(TIERS[TIERS.length-1].name)}, un nouveau rang arrive tous les ${RANK_STEP} niveaux, sans limite.</p>
   <p class="prof-sync" id="sync-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span>${esc(syncLabel())}</span></p><p class="muted">Ta progression est liée à ton compte et se synchronise automatiquement dès que tu as Internet. Tes données locales sont toujours conservées.</p><div class="actions"><button class="btn danger" id="signout">Se déconnecter</button></div><p class="prof-del"><button type="button" class="link-btn" id="delacc">Supprimer mon compte</button></p>`;
 }
-function pwField(id,label,ac,ph){
- return `<div class="field-block"><label class="lbl" for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${ac}" minlength="8" required placeholder="${ph}"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Afficher le mot de passe" aria-pressed="false">${ICON.eye}</button></div></div>`;
+function pwField(id,label,ac,ph,val=''){
+ return `<div class="field-block"><label class="lbl" for="${id}">${label}</label><div class="pw-wrap"><input id="${id}" type="password" autocomplete="${ac}" minlength="8" required placeholder="${ph}" value="${esc(val)}"><button type="button" class="pw-eye" data-eye="${id}" aria-label="Afficher le mot de passe" aria-pressed="false">${ICON.eye}</button></div></div>`;
 }
 function authView(){
  app.dataset.view='account';
@@ -860,54 +861,101 @@ function authView(){
  const bodies={
   account:profileBody(email),
   signin:`<p class="muted">Connecte-toi pour retrouver ta progression sur tous tes appareils. Tu peux aussi continuer à jouer sans compte.</p>${emailField}${pwField('auth-password','Mot de passe','current-password','Ton mot de passe')}<div class="auth-forgot"><button type="button" class="link-btn" id="to-forgot">Mot de passe oublié ?</button></div><button class="btn auth-main" id="auth-submit">Se connecter</button><p class="auth-switch">Pas encore de compte ? <button type="button" class="link-btn" id="to-signup">Créer un compte</button></p>`,
-  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${pseudoField}${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><p class="muted">En créant un compte, tu confirmes avoir lu la <button type="button" class="link-btn" id="to-privacy">politique de confidentialité</button>.</p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
+  signup:`<p class="muted">Crée ton compte pour retrouver ta progression sur plusieurs appareils. Tu peux continuer à jouer sans compte.</p>${pseudoField}${emailField}${pwField('auth-password','Mot de passe','new-password','8 caractères minimum',authPwDraft)}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe',authPw2Draft)}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><p class="muted">En créant un compte, tu confirmes avoir lu la <button type="button" class="link-btn" id="to-privacy">politique de confidentialité</button>.</p><button class="btn auth-main" id="auth-submit">Créer mon compte</button><p class="auth-switch">Tu as déjà un compte ? <button type="button" class="link-btn" id="to-signin">Se connecter</button></p>`,
   forgot:`<p class="muted">Indique l’adresse e-mail de ton compte : on t’envoie un lien pour choisir un nouveau mot de passe.</p>${emailField}<button class="btn auth-main" id="auth-submit">Envoyer le lien</button><p class="auth-switch"><button type="button" class="link-btn" id="to-signin">Retour à la connexion</button></p>`,
   recovery:`<p class="muted">Choisis ton nouveau mot de passe, puis confirme-le.</p>${pwField('auth-password','Nouveau mot de passe','new-password','8 caractères minimum')}${pwField('auth-password2','Confirmer le mot de passe','new-password','Retape ton mot de passe')}<p class="pw-hint" id="pw-hint" aria-live="polite"></p><button class="btn auth-main" id="auth-submit">Enregistrer le mot de passe</button>`
  };
  app.innerHTML=`${backBtn()}<h1 class="page-title">${titles[mode]}</h1>
  <section class="item">
+  <div class="auth-msg ${authKind}" id="auth-msg" role="status" aria-live="polite"${authMessage?'':' hidden'}><span class="auth-msg-ico" aria-hidden="true"></span><span class="auth-msg-txt">${esc(authMessage)}</span></div>
   ${bodies[mode]}
-  <p class="muted" id="auth-msg" role="status" aria-live="polite">${esc(authMessage)}</p>
  </section>`;
- $('#back').onclick=()=>{if(authMode!=='recovery')authMode='signin';authMessage='';go(home)};
- const msg=t=>{authMessage=t;const el=$('#auth-msg');if(el)el.textContent=t};
- const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authPseudoDraft=$('#auth-pseudo')?.value.trim()||authPseudoDraft;authMode=m;authMessage='';authView()};
- if($('#to-privacy'))$('#to-privacy').onclick=()=>go(privacyView);
+ $('#back').onclick=()=>{if(authMode!=='recovery')authMode='signin';authMessage='';authKind='';authPwDraft=authPw2Draft='';go(home)};
+ const msg=(t,kind='')=>{authMessage=t;authKind=kind;const el=$('#auth-msg');if(!el)return;el.className='auth-msg '+kind;el.hidden=!t;el.querySelector('.auth-msg-txt').textContent=t;if(t&&kind)el.scrollIntoView({block:'nearest',behavior:'smooth'})};
+ /* Erreur sur un champ précis : cadre rouge, message sous le champ, focus et défilement jusqu'à lui. */
+ const clearField=b=>{if(!b)return;b.classList.remove('has-err');b.querySelector('input')?.removeAttribute('aria-invalid');b.querySelector('.field-err')?.remove()};
+ const fieldErr=(id,t)=>{app.querySelectorAll('.field-block.has-err').forEach(clearField);const inp=$('#'+id);if(!inp)return msg(t,'err');msg('');const b=inp.closest('.field-block');b.classList.add('has-err');inp.setAttribute('aria-invalid','true');const p=document.createElement('p');p.className='field-err';p.setAttribute('role','alert');p.textContent='⚠ '+t;b.appendChild(p);b.scrollIntoView({block:'center',behavior:'smooth'});inp.focus({preventScroll:true})};
+ const saveDrafts=()=>{if(mode!=='signup')return;authPseudoDraft=$('#auth-pseudo').value;authEmailDraft=$('#auth-email').value.trim();authPwDraft=$('#auth-password').value;authPw2Draft=$('#auth-password2').value};
+ app.querySelectorAll('.field-block input').forEach(i=>i.addEventListener('input',()=>{clearField(i.closest('.field-block'));saveDrafts()}));
+ const switchTo=m=>()=>{authEmailDraft=$('#auth-email')?.value.trim()||authEmailDraft;authPseudoDraft=$('#auth-pseudo')?.value.trim()||authPseudoDraft;authPwDraft=authPw2Draft='';authMode=m;authMessage='';authKind='';authView()};
+ if($('#to-privacy'))$('#to-privacy').onclick=()=>{saveDrafts();privacyReturn='auth';go(privacyView)};
  if($('#to-signup'))$('#to-signup').onclick=switchTo('signup');
  if($('#to-signin'))$('#to-signin').onclick=switchTo('signin');
  if($('#to-forgot'))$('#to-forgot').onclick=switchTo('forgot');
  app.querySelectorAll('[data-eye]').forEach(btn=>btn.onclick=()=>{const inp=$('#'+btn.dataset.eye),show=inp.type==='password';inp.type=show?'text':'password';btn.innerHTML=show?ICON.eyeoff:ICON.eye;btn.setAttribute('aria-pressed',String(show));btn.setAttribute('aria-label',show?'Masquer le mot de passe':'Afficher le mot de passe')});
  const hint=$('#pw-hint');
- if(hint){const upd=()=>{const a=$('#auth-password').value,b=$('#auth-password2').value;if(!b){hint.textContent='';hint.className='pw-hint';return}const same=a===b;hint.textContent=same?'✓ Les deux mots de passe correspondent.':'Les deux mots de passe sont différents.';hint.className='pw-hint '+(same?'ok':'ko')};$('#auth-password').oninput=upd;$('#auth-password2').oninput=upd}
+ if(hint){const upd=()=>{const a=$('#auth-password').value,b=$('#auth-password2').value;if(!b){hint.textContent='';hint.className='pw-hint';return}const same=a===b;hint.textContent=same?'✓ Les deux mots de passe correspondent.':'Les deux mots de passe sont différents.';hint.className='pw-hint '+(same?'ok':'ko')};$('#auth-password').oninput=upd;$('#auth-password2').oninput=upd;upd()}
  const pin=$('#auth-pseudo'),ph=$('#pseudo-hint');
  if(pin&&ph){const base='3 à 20 caractères. Les autres joueurs voient ton pseudo, jamais ton e-mail.';pin.oninput=()=>{const v=pin.value.trim(),e=v?pseudoError(v):'';ph.textContent=!v?base:(e||'✓ Pseudo valide (on vérifie qu’il est libre à la création du compte).');ph.className='pw-hint '+(!v?'':e?'ko':'ok')}}
  const submit=$('#auth-submit');
  app.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'&&submit){e.preventDefault();submit.click()}});
- if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.');return}
+ if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.','err');return}
  if(mode==='account'){
   autoSync('profil');
   const refreshHead=()=>{const box=$('#prof-head');if(!box)return;box.innerHTML=profHead(email);bindEdit()};
-  const bindEdit=()=>{const eb=$('#prof-edit');if(eb)eb.onclick=async()=>{if(await profileEditDialog()){refreshHead();msg('Profil enregistré.')}}};
+  const bindEdit=()=>{const eb=$('#prof-edit');if(eb)eb.onclick=async()=>{if(await profileEditDialog()){refreshHead();msg('Profil enregistré ✓','ok')}}};
   bindEdit();
   loadProfile().then(()=>{if(app.dataset.view==='account')refreshHead()}).catch(()=>{if(app.dataset.view==='account')refreshHead()});
   if($('#prof-review'))$('#prof-review').onclick=()=>go(()=>reviewStart());
   $('#prof-lb').onclick=()=>go(leaderboardView);
-  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+authErrorText(error,error.message));authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';go(home)};
+  $('#signout').onclick=async()=>{msg('Déconnexion…');const {error}=await supabaseClient.auth.signOut();if(error)return msg('Erreur : '+authErrorText(error,error.message),'err');authSession=null;PROFILE=null;authMode='signin';authMessage='Tu es déconnecté.';authKind='';go(home)};
   $('#delacc').onclick=async()=>{
    if(!await uiDialog({title:'Supprimer ton compte ?',message:'Ton compte, ton pseudo, ta place au classement et les données synchronisées (progression, historique, listes publiées) seront effacés définitivement. Les données déjà présentes sur cet appareil restent en local.',confirmText:'Supprimer définitivement',danger:true}))return;
    msg('Suppression du compte…');
    const {error}=await supabaseClient.rpc('delete_my_account');
-   if(error)return msg('Suppression impossible : '+authErrorText(error,error.message||'réessaie plus tard.'));
+   if(error)return msg('Suppression impossible : '+authErrorText(error,error.message||'réessaie plus tard.'),'err');
    try{await supabaseClient.auth.signOut({scope:'local'})}catch(_){}
-   authSession=null;PROFILE=null;authMode='signin';authMessage='Ton compte a été supprimé.';go(home);
+   authSession=null;PROFILE=null;authMode='signin';authMessage='Ton compte a été supprimé.';authKind='';go(home);
   };
   return;
  }
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
- if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+authErrorText(error,error.message));authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
- else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:AVATAR_DEFAULT}}});if(error)return msg('Inscription impossible : '+authErrorText(error,error.message));if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
- else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+authErrorText(error,error.message));msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
- else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+authErrorText(error,error.message));try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
+ const busy=b=>{submit.disabled=b};
+ /* Succès bien visible, puis retour à l'accueil après un court instant. */
+ const doneThenHome=(text,ms=1500)=>{msg(text,'ok');busy(true);setTimeout(()=>{authMessage='';authKind='';authPwDraft=authPw2Draft='';go(home)},ms)};
+ if(mode==='signin'){submit.onclick=async()=>{
+  const c=credentials();authEmailDraft=c.email;
+  if(!c.email)return fieldErr('auth-email','Renseigne ton adresse e-mail.');
+  if(!c.password)return fieldErr('auth-password','Renseigne ton mot de passe.');
+  busy(true);msg('Connexion…');
+  const {data,error}=await supabaseClient.auth.signInWithPassword(c);
+  if(error){busy(false);const t=authErrorText(error,error.message);return /incorrect/.test(t)?fieldErr('auth-password',t):msg('Connexion impossible : '+t,'err')}
+  authSession=data.session;authPwDraft='';msg('Connexion réussie ✓ Synchronisation…','ok');
+  const synced=await syncAccountData();authMode='signin';
+  doneThenHome(synced.ok?'Connexion réussie ! Tes données sont synchronisées.':'Connexion réussie. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible'),synced.ok?1300:2800)}}
+ else if(mode==='signup'){submit.onclick=async()=>{
+  const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);
+  authPseudoDraft=pseudo;authEmailDraft=c.email;
+  const pe=pseudoError(pseudo);if(pe)return fieldErr('auth-pseudo',pe);
+  if(!c.email)return fieldErr('auth-email','Renseigne ton adresse e-mail.');
+  if(!$('#auth-email').checkValidity())return fieldErr('auth-email','Cette adresse e-mail n’est pas valide.');
+  if(c.password.length<8)return fieldErr('auth-password','Le mot de passe doit contenir au moins 8 caractères.');
+  if(c.password!==confirm)return fieldErr('auth-password2','Les deux mots de passe ne correspondent pas.');
+  busy(true);msg('Vérification du pseudo…');
+  if(!await pseudoFree(pseudo)){busy(false);return fieldErr('auth-pseudo','Ce pseudo est déjà pris. Choisis-en un autre.')}
+  msg('Création du compte…');
+  const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:AVATAR_DEFAULT}}});
+  if(error){busy(false);const t=authErrorText(error,error.message);return /existe déjà|invalide/.test(t)?fieldErr('auth-email',t):/faible/.test(t)?fieldErr('auth-password',t):msg('Inscription impossible : '+t,'err')}
+  authPwDraft=authPw2Draft='';
+  if(data.session){authSession=data.session;msg('Compte créé ✓ Synchronisation…','ok');const synced=await syncAccountData();authMode='signin';doneThenHome(synced.ok?'Compte créé avec succès ! Bienvenue 🎉':'Compte créé avec succès. La synchronisation sera relancée.',1800)}
+  else{msg('Compte créé avec succès ! Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.','ok')}}}
+ else if(mode==='forgot'){submit.onclick=async()=>{
+  const e=$('#auth-email').value.trim();authEmailDraft=e;
+  if(!e)return fieldErr('auth-email','Renseigne l’adresse e-mail de ton compte.');
+  busy(true);msg('Envoi du lien…');
+  const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});
+  busy(false);
+  if(error){const t=authErrorText(error,error.message);return /invalide/.test(t)?fieldErr('auth-email',t):msg('Envoi impossible : '+t,'err')}
+  msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.','ok')}}
+ else if(mode==='recovery'){submit.onclick=async()=>{
+  const p=$('#auth-password').value,p2=$('#auth-password2').value;
+  if(p.length<8)return fieldErr('auth-password','Le mot de passe doit contenir au moins 8 caractères.');
+  if(p!==p2)return fieldErr('auth-password2','Les deux mots de passe ne correspondent pas.');
+  busy(true);msg('Enregistrement…');
+  const {error}=await supabaseClient.auth.updateUser({password:p});
+  if(error){busy(false);const t=authErrorText(error,error.message);return /différent|faible/.test(t)?fieldErr('auth-password',t):msg('Modification impossible : '+t,'err')}
+  try{history.replaceState(null,'',location.pathname)}catch(e){}
+  authMode='signin';if(authSession)await syncAccountData();doneThenHome('Mot de passe modifié ✓ Tu es connecté.')}}
 }
 
 /* ----- Partie ----- */
