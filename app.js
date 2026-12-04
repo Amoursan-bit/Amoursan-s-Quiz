@@ -410,6 +410,10 @@ async function syncAccountData(){
  return first;
 }
 const S={tomes:new Set([1,2,3,4,5,6,7,8,9]),ext:new Set(),n:20,chrono:30};let G=null;
+/* Temporisateurs de partie centralisés : tous annulés à chaque question, à la fin et quand on quitte. */
+let gameTimers=[];
+function gameTimer(fn,delay){const id=setTimeout(()=>{gameTimers=gameTimers.filter(x=>x!==id);fn()},delay);gameTimers.push(id);return id}
+function clearGameTimers(){gameTimers.forEach(clearTimeout);gameTimers=[]}
 let gameHistoryActive=false,ignoreGamePop=false;
 /* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
 async function commitPoints(){
@@ -419,13 +423,13 @@ async function commitPoints(){
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
  if(!await uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}))return;
- gameHistoryActive=false;await commitPoints();
+ gameHistoryActive=false;clearGameTimers();await commitPoints();
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  go(home);
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
+ uiDialog({title:'Quitter la partie ?',message:'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;clearGameTimers();commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
@@ -469,15 +473,44 @@ const tierChip=(L,cls='')=>{const t=tierOf(L);return `<span class="tier-chip ${c
 
 /* ===== Profil public : pseudo + avatar (table public.profiles) =====
    Les autres joueurs ne voient jamais l'e-mail : seulement le pseudo et l'avatar. */
-const AV_IDS=['graine','pousse','tige','fleur','erudit','sage','genie','maitre'];
-const AVATARS=[
- ...TIERS.map((t,i)=>({id:AV_IDS[i],label:t.name,color:t.color,icon:t.icon})),
+/* Avatars illustrés (SVG, style à plat). Le fond en dégradé est posé par la pastille ; l'id est stocké dans profiles.avatar. */
+const art=b=>`<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${b}</svg>`;
+const AV_ART=[
+ {id:'renard',label:'Renard',bg:['#FFE6C9','#FFB879'],svg:art('<path d="M9 7l15 15-14 9z" fill="#E8661B"/><path d="M55 7L40 22l14 9z" fill="#E8661B"/><path d="M12 13l8 9-7 5z" fill="#3A2417"/><path d="M52 13l-8 9 7 5z" fill="#3A2417"/><path d="M7 26c8 3 16 2 25-2 9 4 17 5 25 2-1 17-11 30-25 30S8 43 7 26z" fill="#F28B3C"/><path d="M32 57C21 57 14 49 12 40c6 4 12 3 20 8 8-5 14-4 20-8-2 9-9 17-20 17z" fill="#FFF6EA"/><circle cx="23" cy="36" r="2.6" fill="#2A1A12"/><circle cx="41" cy="36" r="2.6" fill="#2A1A12"/><path d="M28.5 46h7L32 50.5z" fill="#2A1A12"/>')},
+ {id:'chouette',label:'Chouette',bg:['#DCE9FF','#9DBBF5'],svg:art('<path d="M12 22l4-12 12 8zM52 22l-4-12-12 8z" fill="#7A4B2B"/><ellipse cx="32" cy="36" rx="21" ry="22" fill="#9A6339"/><ellipse cx="32" cy="43" rx="12" ry="12" fill="#F0D3A8"/><circle cx="23" cy="29" r="9" fill="#FFF8E8"/><circle cx="41" cy="29" r="9" fill="#FFF8E8"/><circle cx="23" cy="29" r="4.5" fill="#25324F"/><circle cx="41" cy="29" r="4.5" fill="#25324F"/><circle cx="24.5" cy="27.5" r="1.4" fill="#fff"/><circle cx="42.5" cy="27.5" r="1.4" fill="#fff"/><path d="M28.5 34h7L32 41z" fill="#F2A33A"/><path d="M26 47q2 3 4 0M32 49q2 3 4 0" stroke="#C99A62" stroke-width="1.6" fill="none" stroke-linecap="round"/>')},
+ {id:'chat',label:'Chat',bg:['#FFE0EC','#F6A6C4'],svg:art('<path d="M10 28L12 8l15 10zM54 28L52 8 37 18z" fill="#8E9AB0"/><path d="M14 24l1-9 8 6zM50 24l-1-9-8 6z" fill="#F5A9B8"/><ellipse cx="32" cy="37" rx="22" ry="19" fill="#A9B4C8"/><path d="M32 18v8M26 19l2 6M38 19l-2 6" stroke="#7D8AA3" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="23" cy="35" rx="4" ry="4.6" fill="#FFD84D"/><ellipse cx="41" cy="35" rx="4" ry="4.6" fill="#FFD84D"/><ellipse cx="23" cy="35" rx="1.4" ry="3.6" fill="#1F2A44"/><ellipse cx="41" cy="35" rx="1.4" ry="3.6" fill="#1F2A44"/><path d="M29.5 42h5l-2.5 3z" fill="#F07C98"/><path d="M32 45v2.5M32 47.5q-3 3-6.5 1.2M32 47.5q3 3 6.5 1.2" stroke="#1F2A44" stroke-width="1.5" fill="none" stroke-linecap="round"/><path d="M6 40l11 2M6 46l11-1M58 40l-11 2M58 46l-11-1" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>')},
+ {id:'panda',label:'Panda',bg:['#DFF5DD','#A5DDA0'],svg:art('<circle cx="14" cy="14" r="8" fill="#26304A"/><circle cx="50" cy="14" r="8" fill="#26304A"/><circle cx="32" cy="35" r="23" fill="#fff"/><ellipse cx="22" cy="32" rx="6" ry="8" transform="rotate(20 22 32)" fill="#26304A"/><ellipse cx="42" cy="32" rx="6" ry="8" transform="rotate(-20 42 32)" fill="#26304A"/><circle cx="23" cy="32" r="2.2" fill="#fff"/><circle cx="41" cy="32" r="2.2" fill="#fff"/><ellipse cx="32" cy="42" rx="4" ry="3" fill="#26304A"/><path d="M32 45v3M32 48q-3 3-6 1M32 48q3 3 6 1" stroke="#26304A" stroke-width="1.8" fill="none" stroke-linecap="round"/>')},
+ {id:'lion',label:'Lion',bg:['#FFF0C2','#FFD36B'],svg:art('<circle cx="32" cy="33" r="27" fill="#B85C14"/><circle cx="32" cy="33" r="22" fill="#E08A1E"/><circle cx="19" cy="17" r="6" fill="#F8CF7A"/><circle cx="45" cy="17" r="6" fill="#F8CF7A"/><circle cx="32" cy="36" r="16" fill="#F8CF7A"/><ellipse cx="32" cy="43" rx="9" ry="6.5" fill="#FFF3D6"/><circle cx="25.5" cy="33" r="2.4" fill="#2A1A12"/><circle cx="38.5" cy="33" r="2.4" fill="#2A1A12"/><path d="M28.5 39h7l-3.5 4z" fill="#2A1A12"/><path d="M32 43v3M32 46q-3 3-6 1M32 46q3 3 6 1" stroke="#2A1A12" stroke-width="1.6" fill="none" stroke-linecap="round"/>')},
+ {id:'pingouin',label:'Pingouin',bg:['#D8F3FF','#8CD3F2'],svg:art('<path d="M14 42q-6 4-5 11 6-2 8-8zM50 42q6 4 5 11-6-2-8-8z" fill="#1F2D55"/><ellipse cx="32" cy="35" rx="20" ry="24" fill="#1F2D55"/><ellipse cx="32" cy="41" rx="13" ry="16" fill="#fff"/><circle cx="25" cy="25" r="4.5" fill="#fff"/><circle cx="39" cy="25" r="4.5" fill="#fff"/><circle cx="25.5" cy="25.5" r="2" fill="#1F2D55"/><circle cx="38.5" cy="25.5" r="2" fill="#1F2D55"/><path d="M26.5 30h11L32 37z" fill="#F7A531"/><ellipse cx="25" cy="59" rx="6" ry="3" fill="#F7A531"/><ellipse cx="39" cy="59" rx="6" ry="3" fill="#F7A531"/>')},
+ {id:'grenouille',label:'Grenouille',bg:['#F1FBC9','#C6E86A'],svg:art('<circle cx="19" cy="17" r="9" fill="#5BBF4A"/><circle cx="45" cy="17" r="9" fill="#5BBF4A"/><ellipse cx="32" cy="38" rx="25" ry="20" fill="#6CCB57"/><circle cx="19" cy="17" r="6" fill="#fff"/><circle cx="45" cy="17" r="6" fill="#fff"/><circle cx="20" cy="18" r="3" fill="#1D2B3A"/><circle cx="44" cy="18" r="3" fill="#1D2B3A"/><path d="M14 40q18 16 36 0" stroke="#1D5B2A" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="29" cy="30" r="1.2" fill="#2E7D32"/><circle cx="35" cy="30" r="1.2" fill="#2E7D32"/><circle cx="14" cy="38" r="3.5" fill="#F7A3A3" opacity=".7"/><circle cx="50" cy="38" r="3.5" fill="#F7A3A3" opacity=".7"/>')},
+ {id:'dragon',label:'Dragon',bg:['#E7DDFF','#B7A0F5'],svg:art('<path d="M12 22L6 6l16 8zM52 22l6-16-16 8z" fill="#F7C948"/><path d="M8 34c0-14 10-22 24-22s24 8 24 22c0 12-10 20-24 20S8 46 8 34z" fill="#3DB98A"/><path d="M28 14l4-7 4 7z" fill="#F7C948"/><ellipse cx="32" cy="44" rx="14" ry="10" fill="#8FE0B8"/><circle cx="22" cy="30" r="5" fill="#FFE27A"/><circle cx="42" cy="30" r="5" fill="#FFE27A"/><ellipse cx="22" cy="30" rx="1.5" ry="3.8" fill="#1F4D3A"/><ellipse cx="42" cy="30" rx="1.5" ry="3.8" fill="#1F4D3A"/><circle cx="27" cy="44" r="1.8" fill="#1F4D3A"/><circle cx="37" cy="44" r="1.8" fill="#1F4D3A"/><path d="M26 50q6 3 12 0" stroke="#1F4D3A" stroke-width="1.8" fill="none" stroke-linecap="round"/>')},
+ {id:'robot',label:'Robot',bg:['#E4ECFA','#AFC2E8'],svg:art('<path d="M32 6v8" stroke="#5B6B8C" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="6" r="3.5" fill="#F28B3C"/><rect x="9" y="26" width="6" height="14" rx="3" fill="#5B6B8C"/><rect x="49" y="26" width="6" height="14" rx="3" fill="#5B6B8C"/><rect x="13" y="14" width="38" height="38" rx="10" fill="#C9D4EA"/><rect x="18" y="22" width="28" height="15" rx="7" fill="#1F2D55"/><circle cx="26" cy="29.5" r="3.6" fill="#18E0F0"/><circle cx="38" cy="29.5" r="3.6" fill="#18E0F0"/><rect x="22" y="42" width="20" height="6" rx="3" fill="#5B6B8C"/><path d="M27 42v6M32 42v6M37 42v6" stroke="#C9D4EA" stroke-width="1.5"/>')},
+ {id:'fusee',label:'Fusée',bg:['#2B2F77','#6A3FB5'],svg:art('<circle cx="10" cy="12" r="1.4" fill="#fff"/><circle cx="54" cy="10" r="1.8" fill="#fff"/><circle cx="52" cy="50" r="1.2" fill="#fff"/><circle cx="12" cy="52" r="1.6" fill="#fff"/><g transform="rotate(35 32 32)"><path d="M32 4c8 7 11 17 10 30H22C21 21 24 11 32 4z" fill="#F4F7FF"/><path d="M32 4c4 3.5 6.5 8 8 13H24c1.5-5 4-9.5 8-13z" fill="#EF4F4F"/><circle cx="32" cy="26" r="5" fill="#2F8FD8" stroke="#9FB6D6" stroke-width="1.8"/><path d="M22 28l-8 12 8-2zM42 28l8 12-8-2z" fill="#EF4F4F"/><path d="M26 34h12l-3 8h-6z" fill="#9FB6D6"/><path d="M32 44c4 4 4 9 0 14-4-5-4-10 0-14z" fill="#FFB02E"/><path d="M32 46c2 3 2 6 0 9-2-3-2-6 0-9z" fill="#FFE27A"/></g>')},
+ {id:'planete',label:'Planète',bg:['#2A2A6E','#5B3FA8'],svg:art('<circle cx="12" cy="14" r="1.4" fill="#fff"/><circle cx="52" cy="12" r="1.8" fill="#fff"/><circle cx="50" cy="54" r="1.2" fill="#fff"/><g transform="rotate(-20 32 32)"><path d="M4 32a28 9 0 0 1 56 0" stroke="#FFD9A0" stroke-width="4" fill="none" stroke-linecap="round"/></g><circle cx="32" cy="32" r="16" fill="#FF8A5B"/><path d="M18.500 27q13.500-5 27 0M17 36q15 6 30 0" stroke="#E5603A" stroke-width="3" fill="none" opacity=".6"/><g transform="rotate(-20 32 32)"><path d="M4 32a28 9 0 0 0 56 0" stroke="#FFD9A0" stroke-width="4" fill="none" stroke-linecap="round"/></g>')},
+ {id:'astronaute',label:'Astronaute',bg:['#1F2D55','#4A5FB0'],svg:art('<circle cx="8" cy="33" r="3.5" fill="#EF4F4F"/><circle cx="56" cy="33" r="3.5" fill="#EF4F4F"/><circle cx="32" cy="33" r="25" fill="#F4F7FF" stroke="#C9D4EA" stroke-width="3"/><rect x="13" y="20" width="38" height="26" rx="13" fill="#1F2D55"/><path d="M20 28q4-5 10-5" stroke="#6FA8FF" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="26" cy="35" r="1.8" fill="#fff"/><circle cx="38" cy="35" r="1.8" fill="#fff"/><path d="M28 40q4 3 8 0" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/><rect x="26" y="52" width="12" height="6" rx="2" fill="#EF4F4F"/>')},
+ {id:'trophee',label:'Trophée',bg:['#FFF2C7','#FFD36B'],svg:art('<path d="M20 12h-9c0 9 4 14 10 15M44 12h9c0 9-4 14-10 15" stroke="#E39A12" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M20 8h24v14c0 9-5 15-12 15s-12-6-12-15z" fill="#F7B731"/><rect x="29" y="37" width="6" height="8" fill="#E39A12"/><rect x="21" y="45" width="22" height="6" rx="2" fill="#F7B731"/><rect x="17" y="51" width="30" height="6" rx="2" fill="#B56A12"/><path d="M25 12v9" stroke="#FFE9A0" stroke-width="3" stroke-linecap="round"/><path d="M33 14l1.800 3.600 4 .6-2.900 2.800.7 4L33 23l-3.600 1.900.7-4-2.900-2.800 4-.6z" fill="#fff" opacity=".9"/>')},
+ {id:'ampoule',label:'Idée',bg:['#FFF7CF','#FFE070'],svg:art('<path d="M5 22h5M54 22h5M10 8l4 4M54 8l-4 4" stroke="#F2A900" stroke-width="2.5" stroke-linecap="round"/><path d="M32 6c-10 0-18 7.500-18 17 0 6.500 3.500 10.500 6.500 14 1.500 1.700 2.500 4 2.500 6h18c0-2 1-4.300 2.500-6 3-3.500 6.500-7.500 6.500-14C50 13.500 42 6 32 6z" fill="#FFD84D" stroke="#F2A900" stroke-width="2"/><path d="M22 20q2-7 9-8" stroke="#FFF8CC" stroke-width="3.5" fill="none" stroke-linecap="round"/><rect x="23" y="43" width="18" height="5" rx="2.500" fill="#9AA5B8"/><rect x="25" y="49" width="14" height="5" rx="2.500" fill="#7D8AA3"/><path d="M28 57h8" stroke="#5B6B8C" stroke-width="3" stroke-linecap="round"/><path d="M27 34l5-7 5 7M32 34v9" stroke="#F28B3C" stroke-width="2.400" fill="none" stroke-linejoin="round" stroke-linecap="round"/>')},
+ {id:'couronne',label:'Couronne',bg:['#FFE9E2','#FFB4A1'],svg:art('<path d="M8 46L5 18l16 14 11-20 11 20 16-14-3 28z" fill="#F7B731"/><rect x="8" y="46" width="48" height="9" rx="3" fill="#E39A12"/><circle cx="5" cy="18" r="3.500" fill="#FFE9A0"/><circle cx="32" cy="12" r="3.500" fill="#FFE9A0"/><circle cx="59" cy="18" r="3.500" fill="#FFE9A0"/><circle cx="20" cy="50.500" r="2.500" fill="#EF4F4F"/><circle cx="32" cy="50.500" r="2.500" fill="#2F8FD8"/><circle cx="44" cy="50.500" r="2.500" fill="#3DB98A"/><path d="M14 40l4-9M50 40l-4-9" stroke="#FFE9A0" stroke-width="2.500" stroke-linecap="round" opacity=".7"/>')},
+ {id:'diamant',label:'Diamant',bg:['#DDF7FF','#8EDCF0'],svg:art('<path d="M18 12h28l12 14-26 30L6 26z" fill="#4FD1E8"/><path d="M6 26h18l8 30zM58 26H40L32 56z" fill="#2AA7C4"/><path d="M24 26h16L32 56z" fill="#36BFD9"/><path d="M18 12l6 14H6zM46 12l-6 14h18z" fill="#6FE3F2"/><path d="M18 12h28l-6 14H24z" fill="#B8F5FC"/><path d="M52 6v6M49 9h6" stroke="#fff" stroke-width="2.200" stroke-linecap="round"/>')},
+ {id:'pieuvre',label:'Pieuvre',bg:['#FFE3F1','#F5A8D0'],svg:art('<path d="M10 40c-3 8 0 14 5 14 3 0 3-4 6-4M54 40c3 8 0 14-5 14-3 0-3-4-6-4M24 46c-1 7 1 11 5 11M40 46c1 7-1 11-5 11" stroke="#9B6BDD" stroke-width="6" stroke-linecap="round" fill="none"/><ellipse cx="32" cy="28" rx="22" ry="22" fill="#B084F0"/><circle cx="24" cy="28" r="6" fill="#fff"/><circle cx="40" cy="28" r="6" fill="#fff"/><circle cx="25" cy="29" r="3" fill="#2A1B4D"/><circle cx="39" cy="29" r="3" fill="#2A1B4D"/><path d="M27 40q5 4 10 0" stroke="#2A1B4D" stroke-width="2.200" fill="none" stroke-linecap="round"/><circle cx="16" cy="38" r="3" fill="#F7A3C8" opacity=".8"/><circle cx="48" cy="38" r="3" fill="#F7A3C8" opacity=".8"/><circle cx="22" cy="15" r="2" fill="#D9C2FA"/>')},
+ {id:'baleine',label:'Baleine',bg:['#E1F6FF','#9BDDF7'],svg:art('<path d="M32 12c0-4 3-7 7-5M32 12c0-4-3-7-7-5" stroke="#4FB6E8" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M6 36c0-12 10-20 24-20 12 0 21 6 24 16 2-1 5-4 6-7 1 7-1 13-6 16-4 9-14 14-26 14C16 55 6 48 6 36z" fill="#3B82D6"/><path d="M12 42c6 6 16 8 28 5 6-1 10-4 12-7-4 8-14 12-26 12-8 0-14-3-14-10z" fill="#CFE8FF"/><circle cx="20" cy="32" r="2.600" fill="#13234A"/><path d="M26 41q4 2 8 0" stroke="#13234A" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="14" cy="38" r="2.500" fill="#F7A3C8" opacity=".7"/>')},
+ {id:'champignon',label:'Champignon',bg:['#E8F7E0','#B4E09B'],svg:art('<path d="M22 39h20v10c0 5-4 8-10 8s-10-3-10-8z" fill="#FFF3E6"/><path d="M6 34C6 18 18 8 32 8s26 10 26 26z" fill="#EF4F4F"/><path d="M6 34h52c0 3-2 5-5 5H11c-3 0-5-2-5-5z" fill="#FFF3E6"/><circle cx="20" cy="22" r="5" fill="#fff"/><circle cx="35" cy="17" r="4" fill="#fff"/><circle cx="45" cy="27" r="5.500" fill="#fff"/><circle cx="29" cy="47" r="1.800" fill="#2A1A12"/><circle cx="35" cy="47" r="1.800" fill="#2A1A12"/><path d="M29.500 51q2.500 2 5 0" stroke="#2A1A12" stroke-width="1.600" fill="none" stroke-linecap="round"/>')},
+ {id:'eclair',label:'Éclair',bg:['#3A2E8F','#7A4FD6'],svg:art('<path d="M37 4L13 36h14l-4 24 28-34H35z" fill="#FFD23F" stroke="#FFB400" stroke-width="2" stroke-linejoin="round"/><path d="M37 8L18 33h11z" fill="#FFF0A0" opacity=".8"/>')}
+];
+const AV_INI=[
  {id:'i-teal',label:'Initiale turquoise',color:'#1B9EAA'},{id:'i-navy',label:'Initiale bleu nuit',color:'#172A79'},
  {id:'i-coral',label:'Initiale corail',color:'#F27658'},{id:'i-gold',label:'Initiale or',color:'#C98A12'}
 ];
-const avatarOf=id=>AVATARS.find(a=>a.id===id)||AVATARS[0];
+const AV_IDS=['graine','pousse','tige','fleur','erudit','sage','genie','maitre'];
+/* Anciens avatars (titres) : toujours affichés pour les comptes existants, mais plus proposés. */
+const AV_LEGACY=TIERS.map((t,i)=>({id:AV_IDS[i],label:t.name,color:t.color,icon:t.icon}));
+const AVATARS=[...AV_ART,...AV_INI];
+const AVATAR_DEFAULT='renard';
+const avatarOf=id=>AVATARS.find(a=>a.id===id)||AV_LEGACY.find(a=>a.id===id)||AV_ART[0];
 const initialOf=v=>String(v||'?').trim().charAt(0).toUpperCase()||'?';
-const avatarHTML=(id,pseudo,cls='')=>{const a=avatarOf(id);return `<span class="avatar ${a.icon?'':'ini'} ${cls}" style="--c:${a.color}" aria-hidden="true">${a.icon||`<b>${esc(initialOf(pseudo))}</b>`}</span>`};
+const avatarHTML=(id,pseudo,cls='')=>{const a=avatarOf(id);
+ if(a.svg)return `<span class="avatar art ${cls}" style="--bg:linear-gradient(145deg,${a.bg[0]},${a.bg[1]})" aria-hidden="true">${a.svg}</span>`;
+ return `<span class="avatar ${a.icon?'':'ini'} ${cls}" style="--c:${a.color}" aria-hidden="true">${a.icon||`<b>${esc(initialOf(pseudo))}</b>`}</span>`};
 const maskEmail=e=>{const [u='',d='']=String(e||'').split('@');return d?u.charAt(0)+'•'.repeat(Math.max(2,Math.min(u.length-1,8)))+'@'+d:''};
 const cleanPseudo=v=>String(v??'').trim().replace(/\s+/g,' ');
 const PSEUDO_RE=/^[A-Za-z0-9À-ÿ_. -]+$/;
@@ -485,19 +518,29 @@ const PSEUDO_RESERVED=new Set(['admin','administrateur','amoursan','moderateur',
 /* Filtre de base (côté appli) : mots à repérer n'importe où dans le pseudo, et mots courts repérés seulement s'ils sont isolés. */
 const BAD_PART=['putain','salope','encule','connard','connasse','merde','hitler','pedophile','fuck','shit','bitch','batard','salaud','violeur'];
 const BAD_WORD=new Set(['nazi','pute','pd','fdp','ntm','con','pedo','tg','cul','bite','zob','nique','niquer','negre']);
+/* Variantes d'écriture : chiffres lus comme des lettres (4=a, 3=e, 0=o, 5=s, 7=t, 1=i ou l) et lettres répétées réduites. */
+const squash=v=>v.replace(/(.)\1+/g,'$1');
+const BAD_PART_S=BAD_PART.map(squash);
+function pseudoForms(p){
+ const base=p.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const leet=(t,one)=>t.replace(/0/g,'o').replace(/1/g,one).replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/7/g,'t').replace(/8/g,'b');
+ return [base,leet(base,'i'),leet(base,'l')];
+}
 function pseudoError(raw){
  const p=cleanPseudo(raw);
  if(p.length<3)return 'Ton pseudo doit contenir au moins 3 caractères.';
  if(p.length>20)return 'Ton pseudo doit contenir 20 caractères au maximum.';
  if(!PSEUDO_RE.test(p))return 'Utilise seulement des lettres, chiffres, espaces, points, tirets et _.';
- const n=p.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(),flat=n.replace(/[^a-z0-9]/g,'');
- if(PSEUDO_RESERVED.has(flat)||/^admin/.test(flat))return 'Ce pseudo est réservé.';
- if(BAD_PART.some(w=>flat.includes(w))||n.split(/[^a-z0-9]+/).some(t=>BAD_WORD.has(t)))return 'Ce pseudo n’est pas autorisé. Choisis-en un autre.';
+ for(const n of pseudoForms(p)){
+  const flat=n.replace(/[^a-z0-9]/g,''),sq=squash(flat);
+  if(PSEUDO_RESERVED.has(flat)||/^admin/.test(flat))return 'Ce pseudo est réservé.';
+  if(BAD_PART.some(w=>flat.includes(w))||BAD_PART_S.some(w=>sq.includes(w))||n.split(/[^a-z0-9]+/).some(t=>BAD_WORD.has(t)||BAD_WORD.has(squash(t))))return 'Ce pseudo n’est pas autorisé. Choisis-en un autre.';
+ }
  return '';
 }
 const randomPseudo=()=>'Graine'+(1000+Math.floor(Math.random()*9000));
 const PROFILE_COLS='id,username,avatar,show_in_leaderboard';
-const toProfile=r=>r?{user_id:r.id,pseudo:r.username,avatar:r.avatar||'graine',show_in_leaderboard:r.show_in_leaderboard!==false}:null;
+const toProfile=r=>r?{user_id:r.id,pseudo:r.username,avatar:r.avatar||AVATAR_DEFAULT,show_in_leaderboard:r.show_in_leaderboard!==false}:null;
 let PROFILE=null,profileLoading=null,profileProblem='',pseudoAppliedFor=null;
 /* Vrai si le pseudo est libre. Si la fonction SQL n'existe pas encore, la contrainte d'unicité de la base tranchera. */
 async function pseudoFree(p){
@@ -527,7 +570,7 @@ async function loadProfile(force=false){
    const meta=authSession.user.user_metadata||{},wanted=cleanPseudo(meta.pseudo);
    if(wanted&&pseudoAppliedFor!==uid&&/^joueur_[0-9a-f]{10}$/.test(row.username)&&!pseudoError(wanted)){
     pseudoAppliedFor=uid;
-    const up=await supabaseClient.from('profiles').update({username:wanted,avatar:AVATARS.some(a=>a.id===meta.avatar)?meta.avatar:'graine',updated_at:new Date().toISOString()}).eq('id',uid).select(PROFILE_COLS).single();
+    const up=await supabaseClient.from('profiles').update({username:wanted,avatar:AVATARS.some(a=>a.id===meta.avatar)?meta.avatar:AVATAR_DEFAULT,updated_at:new Date().toISOString()}).eq('id',uid).select(PROFILE_COLS).single();
     if(!up.error)row=up.data; /* pseudo pris entre-temps : il garde le pseudo généré et pourra le changer lui-même */
    }
    PROFILE=toProfile(row);profileProblem='';return PROFILE;
@@ -543,11 +586,11 @@ async function saveProfile(patch){
  const {data,error}=await supabaseClient.from('profiles').update(row).eq('id',authSession.user.id).select(PROFILE_COLS).single();
  if(error)throw error;PROFILE=toProfile(data);return PROFILE;
 }
-const profileErrorText=e=>e?.code==='23505'?'Ce pseudo est déjà pris.':e?.code==='23514'?'Ce pseudo n’est pas valide.':'Enregistrement impossible : '+(e?.message||'réessaie plus tard.');
+const profileErrorText=e=>e?.code==='23505'?'Ce pseudo est déjà pris.':e?.code==='23514'?'Ce pseudo ou cet avatar n’est pas valide.':e?.code==='42501'?'Enregistrement refusé par la base (droits Supabase manquants sur la table profiles). Il faut exécuter le script SQL de correction.':'Enregistrement impossible : '+(e?.message||'réessaie plus tard.');
 /* Fenêtre « Mon profil public » : pseudo, avatar prédéfini, présence au classement. Résout true si enregistré. */
 function profileEditDialog(){
  return new Promise(resolve=>{
-  const p=PROFILE||{pseudo:'',avatar:'graine',show_in_leaderboard:true};let avatar=p.avatar;
+  const p=PROFILE||{pseudo:'',avatar:AVATAR_DEFAULT,show_in_leaderboard:true};let avatar=p.avatar;
   const overlay=document.createElement('div');overlay.className='aq-dialog-backdrop';
   overlay.innerHTML=`<section class="aq-dialog aq-profile" role="dialog" aria-modal="true" aria-labelledby="pe-title"><h2 id="pe-title">Mon profil public</h2>
   <p class="muted">Les autres joueurs voient seulement ton pseudo et ton avatar, jamais ton e-mail.</p>
@@ -694,7 +737,7 @@ function rateOf(a){const g=a.reduce((n,x)=>n+(x.score||0),0),t=a.reduce((n,x)=>n
 function profHead(email){
  const since=authSession?.user?.created_at?new Date(authSession.user.created_at).toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
  const name=PROFILE?PROFILE.pseudo:(profileProblem?'Profil indisponible':'Chargement…');
- return `${avatarHTML(PROFILE?.avatar||'graine',PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small>${PROFILE&&/^joueur_[0-9a-f]{10}$/.test(PROFILE.pseudo)?'<small class="prof-hint">Choisis ton pseudo avec « Modifier ».</small>':''}</div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
+ return `${avatarHTML(PROFILE?.avatar||AVATAR_DEFAULT,PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small>${PROFILE&&/^joueur_[0-9a-f]{10}$/.test(PROFILE.pseudo)?'<small class="prof-hint">Choisis ton pseudo avec « Modifier ».</small>':''}</div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
 }
 function profileBody(email){
  const xp=ST.xp||0,{L,into,need}=levelInfo(xp),t=tierOf(L),nt=nextTier(L);
@@ -774,7 +817,7 @@ function authView(){
  }
  const credentials=()=>({email:$('#auth-email').value.trim(),password:$('#auth-password').value});
  if(mode==='signin'){submit.onclick=async()=>{const c=credentials();if(!c.email||!c.password)return msg('Renseigne ton adresse e-mail et ton mot de passe.');msg('Connexion…');const {data,error}=await supabaseClient.auth.signInWithPassword(c);if(error)return msg('Connexion impossible : '+error.message);authSession=data.session;msg('Connexion réussie. Synchronisation…');const synced=await syncAccountData();authMessage=synced.ok?'Compte connecté et données synchronisées !':'Compte connecté. Synchronisation à relancer : '+(synced.error?.message||'connexion indisponible');go(home)}}
- else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:'graine'}}});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
+ else if(mode==='signup'){submit.onclick=async()=>{const c=credentials(),confirm=$('#auth-password2').value,pseudo=cleanPseudo($('#auth-pseudo').value);authPseudoDraft=pseudo;const pe=pseudoError(pseudo);if(pe)return msg(pe);if(!c.email)return msg('Renseigne ton adresse e-mail.');if(c.password.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(c.password!==confirm)return msg('Les deux mots de passe ne correspondent pas.');msg('Vérification du pseudo…');if(!await pseudoFree(pseudo))return msg('Ce pseudo est déjà pris. Choisis-en un autre.');msg('Création du compte…');const {data,error}=await supabaseClient.auth.signUp({email:c.email,password:c.password,options:{data:{pseudo,avatar:AVATAR_DEFAULT}}});if(error)return msg('Inscription impossible : '+error.message);if(data.session){authSession=data.session;const synced=await syncAccountData();authMode='signin';authMessage=synced.ok?'Compte créé et données synchronisées !':'Compte créé. Synchronisation à relancer.';go(home)}else msg('Compte créé. Consulte ta boîte e-mail pour confirmer ton adresse, puis reviens te connecter.')}}
  else if(mode==='forgot'){submit.onclick=async()=>{const e=$('#auth-email').value.trim();if(!e)return msg('Renseigne l’adresse e-mail de ton compte.');msg('Envoi du lien…');const {error}=await supabaseClient.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});if(error)return msg('Envoi impossible : '+error.message);msg('Si un compte existe avec cette adresse, un lien de réinitialisation vient d’être envoyé. Pense à regarder dans les courriers indésirables.')}}
  else if(mode==='recovery'){submit.onclick=async()=>{const p=$('#auth-password').value,p2=$('#auth-password2').value;if(p.length<8)return msg('Le mot de passe doit contenir au moins 8 caractères.');if(p!==p2)return msg('Les deux mots de passe ne correspondent pas.');msg('Enregistrement…');const {error}=await supabaseClient.auth.updateUser({password:p});if(error)return msg('Modification impossible : '+error.message);try{history.replaceState(null,'',location.pathname)}catch(e){}authMode='signin';authMessage='Mot de passe modifié. Tu es connecté.';if(authSession)await syncAccountData();go(home)}}
 }
@@ -782,7 +825,7 @@ function authView(){
 /* ----- Partie ----- */
 function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
- const[q,,src]=G.qs[G.i];G.done=false;let k=0;
+ clearGameTimers();const[q,,src]=G.qs[G.i];G.done=false;let k=0;
  app.dataset.view='game';
  document.documentElement.style.setProperty('--chrono',S.chrono+'s');
  const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
@@ -801,12 +844,12 @@ function ask(){
  const inp=$('#a');G.t0=Date.now();
  // Sur mobile, attendre la fin de l’insertion du champ avant de demander le clavier.
  requestAnimationFrame(()=>setTimeout(()=>{if(!G.done&&app.contains(inp)&&!document.hidden){inp.focus({preventScroll:true})}},90));
- if(S.chrono){G.tid=setTimeout(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)setTimeout(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);G.hid=setTimeout(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
+ if(S.chrono){gameTimer(()=>{if($('#timeannounce'))$('#timeannounce').textContent='Temps écoulé';verdict(inp.value,false,true)},S.chrono*1000);for(const sec of [10,5])if(S.chrono>=sec)gameTimer(()=>{if(!G.done&&$('#timeannounce'))$('#timeannounce').textContent=sec+' secondes restantes'},(S.chrono-sec)*1000);gameTimer(()=>{$('.tm')?.classList.add('hot')},Math.max(0,S.chrono-5)*1000)}
  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();G.done?next():verdict(inp.value)}};
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='gameBack'){leaveGame();return}if(b?.id==='ok')G.done?next():verdict(inp.value);if(b?.id==='skip')verdict('',true)}
 }
 async function verdict(val,skip,late){
- if(G.done)return;G.done=true;clearTimeout(G.tid);clearTimeout(G.hid);
+ if(G.done)return;G.done=true;clearGameTimers();
  const[q,a]=G.qs[G.i],elapsed=Date.now()-G.t0,left=S.chrono?Math.max(0,S.chrono-elapsed/1000):0;
  const block=new Set(G.qs.filter((_,i)=>i!==G.i).flatMap(x=>canonicals(x[1])));
  const good=!skip&&!late&&check(val,a,{block});let gain=0;
@@ -829,7 +872,7 @@ async function verdict(val,skip,late){
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
 function next(){G.i++;G.i<G.qs.length?ask():end()}
-async function end(){
+async function end(){clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
@@ -910,9 +953,13 @@ function importReviewReason(q){
  if(/\b(?:photo|image|illustration|document|carte)\s+(?:jointe?|ci[- ]jointe?|ci[- ]dessus)|\bvoir\s+(?:la\s+)?(?:photo|image|illustration|document|carte)\b|\bvoir\s+(?:p(?:age)?\.?\s*\d+)/i.test(q))return'énoncé dépendant d’un visuel ou d’une page externe non intégré à la fiche';
  return null;
 }
+const dupNorm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/œ/g,'oe').replace(/[^a-z0-9]+/g,' ').trim();
+const dupKey=(q,a)=>dupNorm(q)+'|'+dupNorm(a);
 function preview(name,items,bad){
  const r=$('#res'),healthy=[],grave=[],review=[];
- for(const [q0,a0] of items){const[q,a]=repair(q0,a0),reason=isGrave(q,a),warning=reason?null:importReviewReason(q);if(reason)grave.push({q,a,reason});else if(warning)review.push({q,a,reason:warning});else healthy.push({q,a})}
+ /* Doublons stricts : même question et même réponse, déjà dans la base, dans une liste importée ou plus haut dans le fichier. */
+ const seen=new Set(BASE.map(x=>dupKey(x[1],x[2])));for(const l of IM)for(const i of l.items||[])seen.add(dupKey(i[0],i[1]));
+ for(const [q0,a0] of items){const[q,a]=repair(q0,a0),reason=isGrave(q,a),warning=reason?null:importReviewReason(q),k=dupKey(q,a),dup=!reason&&seen.has(k);if(!reason)seen.add(k);if(reason)grave.push({q,a,reason});else if(warning)review.push({q,a,reason:warning});else if(dup)review.push({q,a,reason:'même question et même réponse qu’une fiche déjà présente'});else healthy.push({q,a})}
  r.innerHTML=`<h2>Aperçu</h2><p class="muted">${healthy.length} fiches saines · ${review.length} à vérifier · ${grave.length} fiches écartées · ${bad.length} non lues</p>
  <h3>Fiches ajoutables</h3><div class="preview">${healthy.map((x,i)=>`<label><input type="checkbox" data-i="${i}" checked><span>${esc(x.q)}<b>${esc(x.a)}</b></span></label>`).join('')||'<p class="empty">Aucune fiche saine.</p>'}</div>
  <h3>Fiches à vérifier</h3><div class="preview">${review.map((x,i)=>`<label><input type="checkbox" data-review="${i}"><span>${esc(x.q)}<b>${esc(x.a)}</b><small>${esc(x.reason)}</small></span></label>`).join('')||'<p class="empty">Aucune.</p>'}</div>
@@ -1038,13 +1085,18 @@ function leaderboardView(){
   const list=$('#lblist'),foot=$('#lbfoot');if(!list)return;
   if(rows===null){list.innerHTML='<li class="lb-empty">Chargement…</li>';foot.textContent='';return}
   const me=authSession?.user?.id;
-  list.innerHTML=rows.length?rows.map(r=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span>${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span></li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
+  list.innerHTML=rows.length?rows.map(r=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span>${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span>${authSession&&!mine?`<button type="button" class="lb-report" data-report="${esc(r.user_id)}" data-name="${esc(r.pseudo)}" aria-label="Signaler le pseudo ${esc(r.pseudo)}" title="Signaler ce pseudo">⚑</button>`:''}</li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
   const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':'';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
  const load=async()=>{rows=null;draw();try{rows=await leaderboardLoad(st.period)}catch(e){rows=[];const el=$('#lbmsg');if(el)el.textContent='Chargement impossible : '+(e.message||e)}draw()};
  $('#back').onclick=()=>go(home);
- app.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView()}};
+ app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView();return}
+  if(b.dataset.report){
+   if(!await uiDialog({title:'Signaler ce pseudo ?',message:'Le pseudo « '+b.dataset.name+' » sera transmis pour vérification (inapproprié, injurieux ou usurpation).',confirmText:'Signaler',danger:true}))return;
+   const {error}=await supabaseClient.rpc('report_profile',{p_user_id:b.dataset.report,p_reason:'pseudo'});
+   await uiDialog({title:error?'Signalement impossible':'Merci',message:error?'Réessaie plus tard.':'Le pseudo a été signalé.',kind:'alert'});
+  }};
  if(authSession&&!PROFILE)loadProfile().then(draw).catch(()=>{});
  load();
 }
@@ -1109,10 +1161,14 @@ function historyView(){
  app.innerHTML=`${backBtn()}<h1 class="page-title">Historique</h1>${SESS.map(x=>`<section class="session"><p class="when">${new Date(x.date).toLocaleString('fr-FR')}</p><div class="line"><div><b>${x.score}</b><span>bonnes réponses</span></div><div><b>${x.points}</b><span>points</span></div><div><b>${x.streak}</b><span>meilleure série</span></div></div>${x.misses.length?`<details><summary>${x.misses.length} ratée${x.misses.length>1?'s':''}</summary>${x.misses.map(m=>`<p>${esc(m.q)} <b>${esc(pretty(m.a))}</b> <small>${esc(m.reason)}</small></p>`).join('')}</details>`:''}</section>`).join('')||'<p class="muted" style="margin-top:1rem">Aucune session.</p>'}`;
  $('#back').onclick=()=>go(home)
 }
-async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).slice(0,20);if(!due.length){await uiDialog({title:'Révision',message:'Aucune fiche à réviser pour le moment.',kind:'alert'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
+async function reviewStart(){const due=REVIEW.filter(x=>x.due<=Date.now()).sort((a,b)=>a.due-b.due||(b.lapses||0)-(a.lapses||0)).slice(0,20);if(!due.length){await uiDialog({title:'Révision',message:'Aucune fiche à réviser pour le moment.',kind:'alert'});return home()}start(due.map(x=>[x.q,x.a,x.src]))}
 function go(fn){if(matchMedia('(prefers-reduced-motion:reduce)').matches)return fn();app.classList.add('out');setTimeout(()=>{fn();app.classList.remove('out');app.classList.add('in');setTimeout(()=>app.classList.remove('in'),600)},240)}
 
-async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}IM=await all('imports');if(localStorage.getItem('herbier-imports')){try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports');IM=await all('imports')}const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
+/* Migration unique de l'ancien stockage (localStorage) vers IndexedDB. */
+async function migrateLegacyData(){
+ try{if(!localStorage.getItem('herbier-imports'))return;try{const old=JSON.parse(localStorage.getItem('herbier-imports'))||[];for(const x of old)await put('imports',x)}catch(e){}localStorage.removeItem('herbier-imports')}catch(e){}
+}
+async function init(){try{DB=await dbOpen();if(supabaseClient){const {data}=await supabaseClient.auth.getSession();authSession=data?.session||null;supabaseClient.auth.onAuthStateChange((event,session)=>{authSession=session;if(!session||(PROFILE&&PROFILE.user_id!==session.user?.id))PROFILE=null;if(event==='PASSWORD_RECOVERY'){authMode='recovery';authView();return}if(app.dataset.view==='home')home()})}await migrateLegacyData();IM=await all('imports');const stats=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('stats');r.onsuccess=()=>ok(r.result?.value||{});r.onerror=()=>ok({})});ST=stats;if(!Object.keys(ST).length&&localStorage.getItem('herbier-stats')){try{ST=JSON.parse(localStorage.getItem('herbier-stats'))||{};await saveSt();localStorage.removeItem('herbier-stats')}catch(e){}}const prefs=await new Promise(ok=>{const r=DB.transaction('settings').objectStore('settings').get('prefs');r.onsuccess=()=>ok(r.result?.value);r.onerror=()=>ok(null)});if(prefs){S.tomes=new Set(prefs.tomes||[]);S.ext=new Set((prefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=prefs.n||20;S.chrono=prefs.chrono??30}REVIEW=await all('review');SESS=(await all('sessions')).sort((a,b)=>b.date-a.date);if(authSession){const synced=await syncAccountData();if(!synced.ok)console.warn('Données conservées localement, synchronisation à relancer.')}authMode==='recovery'?authView():home()}catch(e){app.innerHTML='<p class="err">IndexedDB est indisponible dans ce navigateur.</p>'}}
 /* Synchronisation automatique : au retour d'Internet, quand l'appli revient au premier plan, puis toutes les 2 minutes.
    Jamais pendant une partie. Hors connexion, rien ne se passe et tout reste en local. */
 function syncLabel(){

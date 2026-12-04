@@ -1,17 +1,12 @@
-AMOURSAN'S QUIZ - MISE À JOUR PROFIL, CLASSEMENT ET COMPTE
+MISE À JOUR : correctif profil, avatars, anti-triche, pseudos, hors-ligne
 
-1) Supabase > SQL Editor > New query : colle le contenu de 202612040002_profils_classement.sql puis RUN.
-   (À faire en premier : l'appli en a besoin pour les pseudos et le classement.)
+1) Supabase > SQL Editor, dans cet ordre (une requête chacun, RUN) :
+   a) 202612040003_fix_profiles_droits.sql      (corrige « permission denied for table profiles » + nouveaux avatars)
+   b) 202612040004_anti_triche_et_signalements.sql (plafonds de points côté serveur, contrôle des pseudos, signalement de pseudo)
 
-2) Dans le dépôt GitHub, remplace app.js, style.css et sw.js par ceux de cette archive.
-   Ajoute aussi le dossier .github (routine qui évite la pause automatique de Supabase gratuit).
-   Ne touche pas à index.html, questions.js ni supabase-config.js.
+2) Dépôt GitHub : remplace app.js, style.css, sw.js ET index.html (index.html change : supabase-js est maintenant épinglé).
+   Remplace aussi tests/fiabilite.test.js.
 
-3) Valide le commit. Vercel redéploie tout seul. Recharge l'appli deux fois (la première met à jour le cache).
+3) Valide le commit, Vercel redéploie. Recharge l'appli deux fois (la première met à jour le cache).
 
-4) Les comptes existants gardent leur pseudo généré (joueur_xxxxxxxxxx) jusqu'à ce que le joueur le change
-   dans Mon compte > Modifier.
-
-Nouveautés : pseudo obligatoire à l'inscription (unique, e-mail jamais montré), avatars prédéfinis,
-classement de la semaine et depuis le début, auteur affiché sur les listes de la communauté,
-tendance de réussite, bouton « Réviser maintenant », suppression de compte.
+Contrôle : « node tests/regles.test.js && node tests/fiabilite.test.js && node tests/pbc-regression.test.js »
