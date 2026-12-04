@@ -1393,3 +1393,15 @@ main[data-view="home"] .duel-row-home .hl-txt b{font-size:1.05rem;color:#fff}
 main[data-view="home"] .duel-row-home .hl-txt small{color:rgba(255,255,255,.92);white-space:normal}
 main[data-view="home"] .duel-row-home .hl-go{color:#fff}
 main[data-view="home"] .dock .review-btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* ----- Accueil : moins de défilement ----- */
+main[data-view="home"] .hero{gap:0;min-height:0;padding-bottom:0}
+main[data-view="home"] .rule{margin-top:.4rem}
+main[data-view="home"] .stats{margin-top:.5rem;padding-top:.5rem}
+main[data-view="home"] .src-fold{border-radius:var(--r-md,1rem)}
+main[data-view="home"] .src-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-height:3.2rem;padding:.4rem .2rem;border-bottom:1px solid rgba(23,42,121,.2);cursor:pointer;list-style:none}
+main[data-view="home"] .src-fold>summary::-webkit-details-marker{display:none}
+main[data-view="home"] .src-t{color:#172A79;font-size:.84rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+main[data-view="home"] .src-n{color:#F27658;font-size:.85rem;font-weight:800}
+main[data-view="home"] .src-fold[open]>summary{margin-bottom:.6rem}
+main[data-view="home"] .src-sub{margin:.8rem 0 .4rem;color:#69728C;font-size:.8rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase}

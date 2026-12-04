@@ -737,6 +737,7 @@ async function homeLbRefresh(){
  finally{homeLbBusy=false}
 }
 
+const srcSummary=()=>{const t=[...S.tomes].length,e=S.ext.size;return (t===9?'Les 9 tomes':t+' tome'+(t>1?'s':''))+(e?' + '+e+' liste'+(e>1?'s':''):'')+' · Modifier'};
 function home(){
  const pool=poolOf().length,due=REVIEW.filter(x=>x.due<=Date.now()).length,xp=ST.xp||0,{L,into,need}=levelInfo(xp);
  app.dataset.view='home';
@@ -758,18 +759,18 @@ function home(){
   ${homeLbRow()}
   ${typeof duelRow==='function'?duelRow():''}
   <div>
-   <h2>Sources</h2>
-   <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
-   ${IM.length?`<div class="tiles lists">${IM.map(x=>`<button class="tile" aria-pressed="${S.ext.has(x.id)}" data-e="${esc(x.id)}"><b>${esc(x.name)}</b><small>${fiches(x.items.length)}</small></button>`).join('')}</div>`:''}
-  </div>
-  <div>
    <h2>Session</h2>
    <div class="field"><span class="lbl" id="lq">Questions</span><div class="seg" role="group" aria-labelledby="lq">${[10,20,50].map(n=>`<button aria-pressed="${S.n===n}" data-n="${n}">${n}</button>`).join('')}</div></div>
    <div class="field"><span class="lbl" id="lc">Chrono</span><div class="seg" role="group" aria-labelledby="lc">${[0,15,30,45,60].map(n=>`<button aria-pressed="${S.chrono===n}" data-c="${n}">${n===0?'Sans':n+' s'}</button>`).join('')}</div></div>
   </div>
+  <details class="src-fold">
+   <summary><span class="src-t">Sources</span><span class="src-n" id="src-n">${srcSummary()}</span></summary>
+   <div class="tiles">${[1,2,3,4,5,6,7,8,9].map(i=>`<button class="tile" aria-pressed="${S.tomes.has(i)}" data-t="${i}"><b>Tome ${i}</b><small>${fmt(COUNTS[i]||0)} fiches</small></button>`).join('')}</div>
+   ${IM.length?`<h3 class="src-sub">Tes listes</h3><div class="tiles lists">${IM.map(x=>`<button class="tile" aria-pressed="${S.ext.has(x.id)}" data-e="${esc(x.id)}"><b>${esc(x.name.replace(/_/g,' '))}</b><small>${fiches(x.items.length)}</small></button>`).join('')}</div>`:''}
+  </details>
   <div class="dock stack"><span class="count" id="cnt">${fmt(pool)} questions disponibles</span><div class="dock-row"><button class="btn ghost review-btn" id="review" ${due?'':'disabled aria-label="Réviser : rien à réviser pour le moment"'}>Réviser${due?` <span class="pill-n">${due}</span>`:''}</button><button class="btn lg" id="go" ${pool?'':'disabled'}>Commencer</button></div></div>
  </section>`;
- const refresh=()=>{const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
+ const refresh=()=>{const sn=$('#src-n');if(sn)sn.textContent=srcSummary();const n=poolOf().length;$('#cnt').textContent=fmt(n)+' questions disponibles';$('#go').disabled=!n};
  app.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.t){const k=+d.t;S.tomes.has(k)?S.tomes.delete(k):S.tomes.add(k);b.setAttribute('aria-pressed',String(S.tomes.has(k)));refresh();settingsSave()}
   else if(d.e){S.ext.has(d.e)?S.ext.delete(d.e):S.ext.add(d.e);b.setAttribute('aria-pressed',String(S.ext.has(d.e)));refresh();settingsSave()}
