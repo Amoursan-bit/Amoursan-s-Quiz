@@ -30,18 +30,24 @@ $$;
 revoke all on function public.get_leaderboard(text, int) from public;
 grant execute on function public.get_leaderboard(text, int) to anon, authenticated;
 
--- Meilleure semaine du joueur connecté (pour le badge du profil).
+-- Badge « Meilleure semaine » : meilleure semaine TERMINÉE du joueur connecté (la semaine en cours est exclue).
+-- Il ne peut donc changer que le lundi, quand une nouvelle semaine se termine. Renvoie 0 ligne s'il n'y en a pas encore.
+drop function if exists public.get_my_best_week();
 create or replace function public.get_my_best_week()
-returns bigint
+returns table (points bigint, week_start date)
 language sql stable security definer set search_path = public
 as $$
-  select coalesce(max(w.pts), 0)::bigint
+  select w.pts, w.wk::date
   from (
-    select sum(s.points)::bigint as pts
+    select sum(s.points)::bigint as pts,
+           date_trunc('week', s.played_at at time zone 'Europe/Paris') as wk
     from public.user_sessions s
     where s.user_id = auth.uid()
-    group by date_trunc('week', s.played_at at time zone 'Europe/Paris')
-  ) w;
+    group by 2
+  ) w
+  where w.wk < date_trunc('week', now() at time zone 'Europe/Paris') and w.pts > 0
+  order by w.pts desc, w.wk desc
+  limit 1;
 $$;
 revoke all on function public.get_my_best_week() from public, anon;
 grant execute on function public.get_my_best_week() to authenticated;
