@@ -980,7 +980,7 @@ function authView(){
 }
 
 /* ----- Partie ----- */
-function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false,transitioning:false,ended:false,endPromise:null,sessionId:(typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'session-'+Date.now()+'-'+Math.random().toString(36).slice(2))};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
  clearGameTimers();const[q,,src]=G.qs[G.i];const CH=G.chrono??S.chrono;G.done=false;let k=0;
  app.dataset.view='game';
@@ -1030,13 +1030,13 @@ async function verdict(val,skip,late){
  if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
-async function end(){clearGameTimers();
+function next(){if(!G||!G.done||G.transitioning||G.ended)return;G.transitioning=true;if(G.i+1<G.qs.length){G.i++;G.transitioning=false;ask()}else if(G.duel){G.ended=true;duelEnd()}else end()}
+async function end(){if(!G||G.ended)return G?.endPromise;const game=G;game.ended=true;game.endPromise=(async()=>{clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
- const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
+ const misses=G.miss;await put('sessions',{id:game.sessionId,date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
@@ -1046,6 +1046,7 @@ async function end(){clearGameTimers();
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
  if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0);
+})();return game.endPromise;
 }
 
 /* Word → texte pour le parseur. Les tableaux « Pt | Question | Réponse » deviennent une ligne « Question Réponse : … »
