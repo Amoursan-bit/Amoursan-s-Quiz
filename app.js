@@ -467,6 +467,8 @@ let gameHistoryActive=false,ignoreGamePop=false;
 async function commitPoints(){
  if(!G||G.saved||G.duel)return;G.saved=true;
  if(G.pts>0||G.best>0){const target=Math.max(Number(ST.xpTarget||0),Number(ST.xp||0))+G.pts;ST.xp=target;ST.xpTarget=target;ST.best=Math.max(ST.best||0,G.best);await saveSt(true)}
+ /* Partie abandonnée : ses points comptent déjà dans le total, donc aussi dans le classement (même identifiant que la fin de partie, aucun doublon possible). */
+ if(G.pts>0&&G.sessionId)await put('sessions',{id:G.sessionId,date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses:G.miss});
 }
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
@@ -835,15 +837,18 @@ function profHead(email){
  const name=PROFILE?PROFILE.pseudo:(profileProblem?'Profil indisponible':'Chargement…');
  return `${avatarHTML(PROFILE?.avatar||AVATAR_DEFAULT,PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small>${PROFILE&&/^joueur_[0-9a-f]{10}$/.test(PROFILE.pseudo)?'<small class="prof-hint">Choisis ton pseudo avec « Modifier ».</small>':''}</div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
 }
-/* Badge « Meilleure semaine » : calculé côté serveur sur user_sessions (même source que le classement), gardé en cache pour l'affichage hors ligne. */
-const BW_KEY='amoursan-best-week:';
-const bestWeekCached=()=>{try{const u=authSession?.user?.id;return u?Number(localStorage.getItem(BW_KEY+u))||0:0}catch(_){return 0}};
-const bestWeekHTML=v=>v>0?`<span>Meilleure semaine</span><b>${fmt(v)} pts</b>`:'';
+/* Badge « Meilleure semaine » : meilleure semaine TERMINÉE (calculée côté serveur sur user_sessions, comme le classement).
+   Il ne change donc qu'en fin de semaine. Gardé en cache pour l'affichage hors ligne. */
+const BW_KEY='amoursan-best-week-v2:';
+const bestWeekCached=()=>{try{const u=authSession?.user?.id;const r=u?JSON.parse(localStorage.getItem(BW_KEY+u)||'null'):null;return r&&r.points>0?r:null}catch(_){return null}};
+const bestWeekDate=d=>{const t=new Date(String(d)+'T00:00:00Z');return isNaN(t)?'':t.toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC'})};
+const bestWeekHTML=r=>r&&r.points>0?`<svg class="bw-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v5a5 5 0 0 1-10 0V3z" fill="currentColor"/><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 13v4m-4 4h8m-6-4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span class="bw-txt"><small>Meilleure semaine</small><b>${fmt(r.points)} pts</b><small>Semaine du ${esc(bestWeekDate(r.week))}</small></span>`:'';
 async function bestWeekRefresh(){
  const u=authSession?.user?.id;if(!u||!supabaseClient)return;
  try{const {data,error}=await supabaseClient.rpc('get_my_best_week');if(error)throw error;
-  const v=Math.max(0,Number(data)||0);try{localStorage.setItem(BW_KEY+u,String(v))}catch(_){}
-  const el=document.getElementById('best-week');if(el&&app.dataset.view==='account'){el.innerHTML=bestWeekHTML(v);el.hidden=!v}}
+  const row=Array.isArray(data)?data[0]:data;const r=row?{points:Math.max(0,Number(row.points)||0),week:row.week_start}:null;
+  try{if(r&&r.points>0)localStorage.setItem(BW_KEY+u,JSON.stringify(r));else localStorage.removeItem(BW_KEY+u)}catch(_){}
+  const el=document.getElementById('best-week');if(el&&app.dataset.view==='account'){el.innerHTML=bestWeekHTML(r);el.hidden=!(r&&r.points>0)}}
  catch(e){console.warn('Meilleure semaine indisponible :',e)}
 }
 function profileBody(email){
@@ -858,7 +863,7 @@ function profileBody(email){
  const stat=(v,l,extra='')=>`<div><dd>${v}${extra}</dd><dt>${l}</dt></div>`;
  return `<div class="prof-head" id="prof-head">${profHead(email)}</div>
   <div class="prof-level">${tierChip(L,'big')}<div><small>Niveau ${L}</small><b class="prof-title">${esc(t.name)}</b><div class="prof-bar" role="img" aria-label="${into} points sur ${need} vers le niveau ${L+1}"><i style="width:${Math.round(into/need*100)}%"></i></div><small>${fmt(into)} / ${fmt(need)} points vers le niveau ${L+1}</small></div></div>
-  <p class="prof-badge" id="best-week"${bestWeekCached()?'':' hidden'}>${bestWeekHTML(bestWeekCached())}</p>
+  <div class="prof-badge" id="best-week" style="--c:${t.color}"${bestWeekCached()?'':' hidden'}>${bestWeekHTML(bestWeekCached())}</div>
   <p class="prof-next">Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).</p>
   <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite',trend)}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
   <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.${trend?' La flèche compare tes 10 dernières parties aux précédentes.':''}</p>
@@ -998,9 +1003,10 @@ function authView(){
 }
 
 /* ----- Partie ----- */
-function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
+const newSessionId=()=>{try{if(crypto.randomUUID)return crypto.randomUUID()}catch(_){}return Date.now()+'-'+Math.random().toString(36).slice(2,10)};
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false,transitioning:false,ended:false,endPromise:null,sessionId:newSessionId()};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
- clearGameTimers();const[q,,src]=G.qs[G.i];const CH=G.chrono??S.chrono;G.done=false;let k=0;
+ clearGameTimers();const[q,,src]=G.qs[G.i];const CH=G.chrono??S.chrono;G.done=false;G.transitioning=false;let k=0;
  app.dataset.view='game';
  document.documentElement.style.setProperty('--chrono',CH+'s');
  const segs=G.qs.map((_,j)=>`<i class="${G.res[j]===true?'ok':G.res[j]===false?'ko':j===G.i?'cur':''}"></i>`).join('');
@@ -1048,13 +1054,14 @@ async function verdict(val,skip,late){
  if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
-async function end(){clearGameTimers();
+function next(){if(!G||!G.done||G.transitioning||G.ended)return;G.transitioning=true;G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
+async function end(){if(!G||G.ended)return G?.endPromise;const game=G;game.ended=true;game.endPromise=endRun(game);return game.endPromise}
+async function endRun(game){clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
- const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
+ const misses=G.miss;await put('sessions',{id:game.sessionId,date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
