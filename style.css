@@ -1497,3 +1497,8 @@ main[data-view="home"] .src-fold[open]{padding-bottom:5.5rem} /* laisse la place
 .field-err{margin:.05rem 0 0;color:#B02A32;font-size:.9rem;font-weight:700;line-height:1.35;animation:authPop .25s ease}
 @keyframes authPop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.auth-msg:not([hidden]),.field-err{animation:none}}
+
+/* Badge « Meilleure semaine » (profil) */
+.prof-badge{display:inline-flex;align-items:baseline;gap:.6rem;margin:.7rem 0 0;padding:.35rem .75rem;border:1px solid var(--line-strong,#C9CBD6);border-left:4px solid #C98A12;font-size:.85rem;color:#69728C}
+.prof-badge[hidden]{display:none}
+.prof-badge b{color:#172A79;font-size:1rem}

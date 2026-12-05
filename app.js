@@ -835,6 +835,17 @@ function profHead(email){
  const name=PROFILE?PROFILE.pseudo:(profileProblem?'Profil indisponible':'Chargement…');
  return `${avatarHTML(PROFILE?.avatar||AVATAR_DEFAULT,PROFILE?.pseudo||'?','lg')}<div><b class="prof-name">${esc(name)}</b>${since?`<small>Membre depuis ${esc(since)}</small>`:''}<small class="prof-email">${esc(maskEmail(email))}</small>${PROFILE&&/^joueur_[0-9a-f]{10}$/.test(PROFILE.pseudo)?'<small class="prof-hint">Choisis ton pseudo avec « Modifier ».</small>':''}</div>${PROFILE?'<button type="button" class="btn ghost sm prof-edit" id="prof-edit">Modifier</button>':''}`;
 }
+/* Badge « Meilleure semaine » : calculé côté serveur sur user_sessions (même source que le classement), gardé en cache pour l'affichage hors ligne. */
+const BW_KEY='amoursan-best-week:';
+const bestWeekCached=()=>{try{const u=authSession?.user?.id;return u?Number(localStorage.getItem(BW_KEY+u))||0:0}catch(_){return 0}};
+const bestWeekHTML=v=>v>0?`<span>Meilleure semaine</span><b>${fmt(v)} pts</b>`:'';
+async function bestWeekRefresh(){
+ const u=authSession?.user?.id;if(!u||!supabaseClient)return;
+ try{const {data,error}=await supabaseClient.rpc('get_my_best_week');if(error)throw error;
+  const v=Math.max(0,Number(data)||0);try{localStorage.setItem(BW_KEY+u,String(v))}catch(_){}
+  const el=document.getElementById('best-week');if(el&&app.dataset.view==='account'){el.innerHTML=bestWeekHTML(v);el.hidden=!v}}
+ catch(e){console.warn('Meilleure semaine indisponible :',e)}
+}
 function profileBody(email){
  const xp=ST.xp||0,{L,into,need}=levelInfo(xp),t=tierOf(L),nt=nextTier(L);
  const sess=SESS||[],played=sess.length,good=sess.reduce((a,x)=>a+(x.score||0),0),total=sess.reduce((a,x)=>a+(x.score||0)+((x.misses||[]).length),0);
@@ -847,6 +858,7 @@ function profileBody(email){
  const stat=(v,l,extra='')=>`<div><dd>${v}${extra}</dd><dt>${l}</dt></div>`;
  return `<div class="prof-head" id="prof-head">${profHead(email)}</div>
   <div class="prof-level">${tierChip(L,'big')}<div><small>Niveau ${L}</small><b class="prof-title">${esc(t.name)}</b><div class="prof-bar" role="img" aria-label="${into} points sur ${need} vers le niveau ${L+1}"><i style="width:${Math.round(into/need*100)}%"></i></div><small>${fmt(into)} / ${fmt(need)} points vers le niveau ${L+1}</small></div></div>
+  <p class="prof-badge" id="best-week"${bestWeekCached()?'':' hidden'}>${bestWeekHTML(bestWeekCached())}</p>
   <p class="prof-next">Prochain titre : <b>${esc(nt.name)}</b> au niveau ${nt.from} (encore ${nt.from-L} niveau${nt.from-L>1?'x':''}).</p>
   <dl class="prof-stats">${stat(fmt(xp),'Points')}${stat(ST.best||0,'Record de série')}${stat(played,'Parties récentes')}${stat(rate,'Réussite',trend)}${stat(due,'Fiches à réviser')}${stat(IM.length,'Listes importées')}</dl>
   <p class="prof-note">Parties récentes et réussite portent sur tes 30 dernières parties.${trend?' La flèche compare tes 10 dernières parties aux précédentes.':''}</p>
@@ -900,7 +912,7 @@ function authView(){
  app.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();i.blur()}});
  if(!supabaseClient){msg('Connexion indisponible : la bibliothèque Supabase n’a pas pu être chargée. Vérifie ta connexion Internet puis recharge la page.','err');return}
  if(mode==='account'){
-  autoSync('profil');
+  autoSync('profil');bestWeekRefresh();
   const refreshHead=()=>{const box=$('#prof-head');if(!box)return;box.innerHTML=profHead(email);bindEdit()};
   const bindEdit=()=>{const eb=$('#prof-edit');if(eb)eb.onclick=async()=>{if(await profileEditDialog()){refreshHead();msg('Profil enregistré ✓','ok')}}};
   bindEdit();
@@ -1272,7 +1284,7 @@ function lbReadCache(period){
 function lbWriteCache(period,entry){
  try{localStorage.setItem(LB_STORAGE+period,JSON.stringify(entry))}catch(_){/* Le classement reste utilisable même si le stockage local est plein ou désactivé. */}
 }
-for(const period of ['week','all']){const saved=lbReadCache(period);if(saved)LB_CACHE.set(period,saved)}
+for(const period of ['week']){const saved=lbReadCache(period);if(saved)LB_CACHE.set(period,saved)}
 if(!HOMELB&&LB_CACHE.has('week'))HOMELB=LB_CACHE.get('week');
 function leaderboardNetworkMessage(error){
  const message=String(error?.message||error||'');
@@ -1288,7 +1300,7 @@ async function leaderboardLoad(period,{force=false}={}){
   let timer,controller;
   try{
    controller=typeof AbortController!=='undefined'?new AbortController():null;
-   let query=period==='all'?supabaseClient.rpc('get_leaderboard_best_week',{p_limit:50}):supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
+   let query=supabaseClient.rpc('get_leaderboard',{p_period:'week',p_limit:50});
    if(controller&&typeof query.abortSignal==='function')query=query.abortSignal(controller.signal);
    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller?.abort();reject(new Error('Connexion trop lente. Les dernières données disponibles restent affichées.'))},LB_TIMEOUT)});
    const {data,error}=await Promise.race([query,timeout]);
@@ -1304,9 +1316,8 @@ async function leaderboardLoad(period,{force=false}={}){
 }
 function leaderboardView(){
  app.dataset.view='leaderboard';
- const st=lbState,cached=LB_CACHE.get(st.period);let rows=cached?.rows||null;
+ const st=lbState;st.period='week';const cached=LB_CACHE.get(st.period);let rows=cached?.rows||null;
  app.innerHTML=`${backBtn()}<h1 class="page-title">Classement</h1>
- <div class="lb-tabs"><div class="seg" role="group" aria-label="Période">${[['week','Cette semaine'],['all','Meilleure semaine']].map(([k,l])=>`<button type="button" aria-pressed="${st.period===k}" data-p="${k}">${l}</button>`).join('')}</div></div>
  <p class="muted" id="lbmsg" role="status" aria-live="polite">${rows?'':'Chargement du classement…'}</p>
  <ol class="lb" id="lblist"></ol>
  <p class="muted lb-foot" id="lbfoot"></p>`;
@@ -1315,14 +1326,13 @@ function leaderboardView(){
   if(rows===null){list.innerHTML='<li class="lb-empty">Chargement…</li>';foot.textContent='';return}
   const me=authSession?.user?.id;
   list.innerHTML=rows.length?rows.map((r,ix)=>{const L=levelInfo(r.xp).L,mine=r.user_id===me,rk=Number(r.rank);return `<li class="lb-row r${rk<=3?rk:0}${mine?' me':''}${rk>50?' far':''}"><span class="lb-rank">${rk}</span><button type="button" class="lb-open" data-pf="${ix}" aria-label="Voir le profil de ${esc(r.pseudo)}">${avatarHTML(r.avatar,r.pseudo)}<div class="lb-who"><b>${esc(r.pseudo)}${mine?' <em>(toi)</em>':''}</b><small>Niveau ${L} · ${esc(tierOf(L).name)}</small></div><span class="lb-pts"><b>${fmt(r.points)}</b><small>pts</small></span></button>${authSession&&!mine?`<button type="button" class="lb-report" data-report="${esc(r.user_id)}" data-name="${esc(r.pseudo)}" aria-label="Signaler le pseudo ${esc(r.pseudo)}" title="Signaler ce pseudo">⚑</button>`:''}</li>`}).join(''):'<li class="lb-empty">Personne au classement pour le moment. Joue une partie pour ouvrir le bal !</li>';
-  const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=st.period==='week'?' Le classement de la semaine repart de zéro chaque lundi (heure de Paris).':' Ce classement compte la meilleure semaine de chaque joueur (du lundi au dimanche, heure de Paris).';
+  const inList=!!me&&rows.some(r=>r.user_id===me),weekNote=' Le classement repart de zéro chaque lundi (heure de Paris).';
   foot.textContent=!authSession?'Connecte-toi pour apparaître dans le classement.'+weekNote:(PROFILE&&PROFILE.show_in_leaderboard===false)?'Tu as choisi de ne pas apparaître au classement (réglage dans Mon compte, bouton Modifier).':(inList?'':'Tu n’y es pas encore : marque des points pour y entrer.')+weekNote;
  };
  draw();
  const refresh=async(force=false)=>{try{const fresh=await leaderboardLoad(st.period,{force});if(app.dataset.view!=='leaderboard'||lbState.period!==st.period)return;rows=fresh;const msg=$('#lbmsg');if(msg)msg.textContent='';draw()}catch(e){const msg=$('#lbmsg');if(msg)msg.innerHTML=(rows!==null?'Actualisation impossible. Dernières données conservées.':'')+esc(leaderboardNetworkMessage(e))+' <button type="button" class="btn ghost sm" id="lbretry">Réessayer</button>';if(rows===null){const list=$('#lblist');if(list)list.innerHTML='<li class="lb-empty">Classement indisponible pour le moment. Réessaie dès que la connexion revient.</li>';const foot=$('#lbfoot');if(foot)foot.textContent='Aucun classement en cache sur cet appareil.'}}};
  $('#back').onclick=()=>go(home);
- app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.p&&b.dataset.p!==st.period){st.period=b.dataset.p;leaderboardView();return}
-  if(b.id==='lbretry'){refresh(true);return}
+ app.onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='lbretry'){refresh(true);return}
   if(b.dataset.pf!==undefined){if(rows?.[+b.dataset.pf])playerCard(rows[+b.dataset.pf],st.period);return}
   if(b.dataset.report)await reportPseudo(b.dataset.report,b.dataset.name);
  };
