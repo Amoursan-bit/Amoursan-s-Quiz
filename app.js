@@ -386,7 +386,8 @@ function mergeAccountData({cloud={},remoteProgress=null,localImports=[],localRev
  const review=new Map();
  for(const x of [...(cloud.review||[]),...localReview])if(x?.key){const old=review.get(x.key);if(!old||Number(x.due||0)>=Number(old.due||0)||Number(x.lapses||0)>Number(old.lapses||0))review.set(x.key,x)}
  const remoteStats=cloud.stats||{};
- const stats={xp:Math.max(Number(localStats.xp||0),Number(remoteStats.xp||0),Number(remoteProgress?.xp||0)),best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress?.best_streak||0))};
+ const xpTarget=Math.max(Number(localStats.xpTarget||0),Number(localStats.xp||0),Number(remoteStats.xpTarget||0),Number(remoteStats.xp||0),Number(remoteProgress?.xp||0));
+ const stats={xp:xpTarget,xpTarget,best:Math.max(Number(localStats.best||0),Number(remoteStats.best||0),Number(remoteProgress?.best_streak||0))};
  const prefs=(cloud.prefs&&Number(cloud.prefs.updated||0)>Number(localPrefs.updated||0))||(cloud.prefs&&!localPrefs.updated&&!cloud.prefs.updated)?cloud.prefs:localPrefs;
  const tombstones={imports:tombKept};
  return {snapshot:{version:1,stats,prefs,imports:[...imports.values()],review:[...review.values()],tombstones},stats,prefs,tomb:tombstones};
@@ -402,7 +403,7 @@ function dbOpen(){return new Promise((ok,no)=>{const r=indexedDB.open(DBNAME,1);
 function all(store){return new Promise((ok,no)=>{const r=DB.transaction(store).objectStore(store).getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function put(store,v){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).put(v);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
 function del(store,k){return new Promise((ok,no)=>{const tx=DB.transaction(store,'readwrite');tx.objectStore(store).delete(k);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
-function imports(){return IM}async function saveSt(){await put('settings',{key:'stats',value:ST});if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0)}
+function imports(){return IM}async function saveSt(skipSync=false){await put('settings',{key:'stats',value:ST});if(!skipSync&&authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0)}
 
 /* Synchronisation du compte : IndexedDB reste la copie locale et fonctionne hors ligne.
    Le compte reçoit une fusion, jamais un remplacement aveugle des données locales. */
@@ -429,6 +430,11 @@ async function syncAccountData(){
   if(settingsError)throw settingsError;
   const {error:progressError}=await supabaseClient.from('user_progress').upsert({user_id:userId,xp:mergedStats.xp,level:levelInfo(mergedStats.xp).L+1,best_streak:mergedStats.best,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   if(progressError)throw progressError;
+  /* Le trigger SQL peut plafonner le gain : on relit le total réellement crédité.
+     xpTarget conserve le reliquat pour les prochaines synchronisations. */
+  const {data:acceptedProgress,error:acceptedError}=await supabaseClient.from('user_progress').select('xp,best_streak').eq('user_id',userId).maybeSingle();
+  if(acceptedError)throw acceptedError;
+  const acceptedStats={...mergedStats,xp:Number(acceptedProgress?.xp??mergedStats.xp),xpTarget:Math.max(mergedStats.xpTarget||mergedStats.xp,Number(acceptedProgress?.xp||0)),best:Math.max(mergedStats.best,Number(acceptedProgress?.best_streak||0))};
   const sessionMap=new Map();
   for(const x of [...(remoteSessions.data||[]).map(x=>({id:x.client_id,date:new Date(x.played_at).getTime(),score:x.score,points:x.points,streak:x.best_streak,misses:x.misses||[]})),...localSessions])if(x?.id!=null)sessionMap.set(String(x.id),x);
   const mergedSessions=[...sessionMap.values()].sort((a,b)=>Number(b.date)-Number(a.date));
@@ -441,8 +447,8 @@ async function syncAccountData(){
   for(const x of localImports)if(!keepIds.has(x.id))await del('imports',x.id);
   for(const x of snapshot.imports)await put('imports',x);
   for(const x of snapshot.review)await put('review',x);
-  await put('settings',{key:'stats',value:mergedStats});await put('settings',{key:'prefs',value:mergedPrefs});await put('settings',{key:'tombstones',value:merged.tomb});TOMB=merged.tomb;
-  IM=await all('imports');REVIEW=await all('review');SESS=mergedSessions.slice(0,30);ST=mergedStats;
+  await put('settings',{key:'stats',value:acceptedStats});await put('settings',{key:'prefs',value:mergedPrefs});await put('settings',{key:'tombstones',value:merged.tomb});TOMB=merged.tomb;
+  IM=await all('imports');REVIEW=await all('review');SESS=mergedSessions.slice(0,30);ST=acceptedStats;
   S.tomes=new Set(mergedPrefs.tomes||[]);S.ext=new Set((mergedPrefs.ext||[]).filter(id=>IM.some(x=>x.id===id)));S.n=mergedPrefs.n||20;S.chrono=mergedPrefs.chrono??30;
   try{await loadProfile()}catch(e){console.warn('Profil public indisponible :',e)}
   lastSyncAt=Date.now();return {ok:true,count:mergedSessions.length};
@@ -460,7 +466,7 @@ let gameHistoryActive=false,ignoreGamePop=false;
 /* Ajoute au total les points de la partie en cours (une seule fois), fin de partie ou abandon. */
 async function commitPoints(){
  if(!G||G.saved||G.duel)return;G.saved=true;
- if(G.pts>0||G.best>0){ST.xp=(ST.xp||0)+G.pts;ST.best=Math.max(ST.best||0,G.best);await saveSt()}
+ if(G.pts>0||G.best>0){const target=Math.max(Number(ST.xpTarget||0),Number(ST.xp||0))+G.pts;ST.xp=target;ST.xpTarget=target;ST.best=Math.max(ST.best||0,G.best);await saveSt(true)}
 }
 async function leaveGame(){
  if(!gameHistoryActive){go(home);return}
@@ -471,7 +477,7 @@ async function leaveGame(){
 }
 addEventListener('popstate',()=>{
  if(!gameHistoryActive||ignoreGamePop)return;
- uiDialog({title:'Quitter la partie ?',message:G&&G.duel?'Tu quittes l’affrontement : ton score ne sera pas classé.':'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;clearGameTimers();if(G&&G.duel&&typeof duelQuit==='function')duelQuit();commitPoints().then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
+ uiDialog({title:'Quitter la partie ?',message:G&&G.duel?'Tu quittes l’affrontement : ton score ne sera pas classé.':'Les points déjà gagnés seront conservés. Le reste de la partie sera abandonné.',confirmText:'Quitter',danger:true}).then(ok=>{if(ok){gameHistoryActive=false;clearGameTimers();if(G&&G.duel&&typeof duelQuit==='function')duelQuit();commitPoints().then(()=>authSession&&navigator.onLine?syncAccountData():null).then(()=>go(home))}else history.pushState({amoursanQuizGame:true},'',location.href)})
 });
 const buzz=n=>{try{navigator.vibrate&&navigator.vibrate(n)}catch(e){}};
 
@@ -980,7 +986,7 @@ function authView(){
 }
 
 /* ----- Partie ----- */
-function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false,transitioning:false,ended:false,endPromise:null,sessionId:(typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():'session-'+Date.now()+'-'+Math.random().toString(36).slice(2))};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
+function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
 function ask(){
  clearGameTimers();const[q,,src]=G.qs[G.i];const CH=G.chrono??S.chrono;G.done=false;let k=0;
  app.dataset.view='game';
@@ -1030,13 +1036,13 @@ async function verdict(val,skip,late){
  if(good)setTimeout(()=>burst($('.tilt')),350);
  $('#a').readOnly=true;$('#skip')?.remove();$('#ok').textContent=G.i+1<G.qs.length?'Suivante':'Voir le score';
 }
-function next(){if(!G||!G.done||G.transitioning||G.ended)return;G.transitioning=true;if(G.i+1<G.qs.length){G.i++;G.transitioning=false;ask()}else if(G.duel){G.ended=true;duelEnd()}else end()}
-async function end(){if(!G||G.ended)return G?.endPromise;const game=G;game.ended=true;game.endPromise=(async()=>{clearGameTimers();
+function next(){G.i++;G.i<G.qs.length?ask():(G.duel?duelEnd():end())}
+async function end(){clearGameTimers();
  gameHistoryActive=false;
  if(history.state?.amoursanQuizGame)history.replaceState({amoursanQuizGame:false},'',location.href);
  const n=G.qs.length,pc=G.ok/n,r=pc===1?'Génie':pc>=.8?'Fleur':pc>=.6?'Tige':pc>=.4?'Pousse':'Graine';
  const before=levelInfo(ST.xp).L;await commitPoints();const after=levelInfo(ST.xp).L;
- const misses=G.miss;await put('sessions',{id:game.sessionId,date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
+ const misses=G.miss;await put('sessions',{id:Date.now(),date:Date.now(),score:G.ok,points:G.pts,streak:G.best,misses});
  SESS=await all('sessions');SESS.sort((a,b)=>b.date-a.date);for(const x of SESS.slice(30))await del('sessions',x.id);
  app.dataset.view='end';
  app.innerHTML=`<p class="kicker">Session terminée</p>
@@ -1046,7 +1052,6 @@ async function end(){if(!G||G.ended)return G?.endPromise;const game=G;game.ended
  <div class="row"><button class="btn ghost" id="again">Rejouer</button><button class="btn quiet" id="h">Accueil</button></div>`;
  app.onclick=e=>{const b=e.target.closest('button');if(b?.id==='retry')go(()=>start(misses.map(m=>[m.q,m.a,'À revoir'])));else if(b?.id==='again')go(start);else if(b?.id==='h')go(home)}
  if(authSession&&navigator.onLine)setTimeout(()=>syncAccountData(),0);
-})();return game.endPromise;
 }
 
 /* Word → texte pour le parseur. Les tableaux « Pt | Question | Réponse » deviennent une ligne « Question Réponse : … »
