@@ -8,6 +8,10 @@ const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const assert = require('node:assert/strict');
 
 assert.match(app, /function clearGameTimers\(\)/, 'les temporisateurs de partie doivent être centralisés');
+assert.match(app, /transitioning:false,ended:false,endPromise:null,sessionId:/, 'chaque partie doit posséder un identifiant stable et un verrou de finalisation');
+assert.match(app, /function next\(\)\{if\(!G\|\|!G\.done\|\|G\.transitioning\|\|G\.ended\)return/, 'la progression doit ignorer les doubles clics');
+assert.match(app, /async function end\(\)\{if\(!G\|\|G\.ended\)return G\?\.endPromise/, 'la fin de partie doit être idempotente');
+assert.match(app, /id:game\.sessionId,date:Date\.now\(\)/, 'la session doit réutiliser le même identifiant lors de toute finalisation');
 assert.match(app, /function gameTimer\(fn,delay\)/, 'les temporisateurs doivent être enregistrés');
 assert.match(app, /clearGameTimers\(\);const\[q,,src\]/, 'chaque question doit nettoyer les temporisateurs précédents');
 assert.match(app, /sort\(\(a,b\)=>a\.due-b\.due\|\|\(b\.lapses\|\|0\)-\(a\.lapses\|\|0\)\)/, 'les révisions doivent être triées par ancienneté et échecs');
