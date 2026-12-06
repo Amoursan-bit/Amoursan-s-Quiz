@@ -1002,22 +1002,6 @@ function authView(){
   authMode='signin';if(authSession)await syncAccountData();doneThenHome('Mot de passe modifié ✓ Tu es connecté.')}}
 }
 
-/* ----- Clavier mobile : compacte la carte pour que la saisie reste visible ----- */
-(()=>{const vv=window.visualViewport;if(!vv)return;
- let base=Math.max(window.innerHeight,vv.height);
- const typing=()=>{const a=document.activeElement;return !!a&&a.id==='a'&&a.tagName==='INPUT'};
- const update=()=>{
-  const open=typing()&&vv.height<base*.8;
-  if(!typing()&&vv.height>base*.8)base=Math.max(base,vv.height,window.innerHeight);
-  const was=document.documentElement.classList.contains('kb-open');
-  document.documentElement.classList.toggle('kb-open',open);
-  if(open&&!was)requestAnimationFrame(()=>{const a=document.getElementById('a');if(a)a.scrollIntoView({block:'nearest'})})};
- vv.addEventListener('resize',update);
- document.addEventListener('focusin',()=>setTimeout(update,250));
- document.addEventListener('focusout',()=>setTimeout(update,100));
- window.addEventListener('orientationchange',()=>{setTimeout(()=>{base=Math.max(window.innerHeight,vv.height);update()},400)});
-})();
-
 /* ----- Partie ----- */
 const newSessionId=()=>{try{if(crypto.randomUUID)return crypto.randomUUID()}catch(_){}return Date.now()+'-'+Math.random().toString(36).slice(2,10)};
 function start(pool){pool=pool||poolOf();for(let i=pool.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[pool[i],pool[j]]=[pool[j],pool[i]]}G={qs:pool.slice(0,S.n),i:0,ok:0,pts:0,st:0,best:0,miss:[],res:[],done:false,transitioning:false,ended:false,endPromise:null,sessionId:newSessionId()};if(!G.qs.length)return home();history.pushState({amoursanQuizGame:true},'',location.href);gameHistoryActive=true;ask()}
