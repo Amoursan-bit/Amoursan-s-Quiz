@@ -1505,3 +1505,15 @@ main[data-view="home"] .src-fold[open]{padding-bottom:5.5rem} /* laisse la place
 .bw-txt{display:flex;flex-direction:column;line-height:1.2}
 .bw-txt small{font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#69728C}
 .bw-txt b{font-size:1.35rem;color:#172A79}
+
+/* Clavier ouvert pendant une question : on compacte la carte, la saisie doit rester visible.
+   N'agit que quand html.kb-open est présent, le design normal ne change pas. */
+html.kb-open main[data-view="game"] .game-art{display:none}
+html.kb-open main[data-view="game"] .hud{min-height:2.4rem;padding-bottom:.4rem}
+html.kb-open main[data-view="game"] .deck{margin-top:.6rem}
+html.kb-open main[data-view="game"] .face:not(.back-face){padding:.8rem 1rem 1rem;box-shadow:5px 5px 0 #172A79}
+html.kb-open main[data-view="game"] .tag{margin-bottom:.5rem;padding-bottom:.45rem}
+html.kb-open main[data-view="game"] .q{min-height:0;margin-bottom:.7rem;font-size:1.15rem;line-height:1.28;max-height:30dvh;overflow-y:auto;overscroll-behavior:contain}
+html.kb-open main[data-view="game"] .answer-label{display:none}
+html.kb-open main[data-view="game"] #a{min-height:2.9rem}
+html.kb-open .dock{padding-top:.5rem;padding-bottom:calc(.5rem + env(safe-area-inset-bottom))}
